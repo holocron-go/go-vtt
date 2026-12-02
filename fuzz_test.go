@@ -101,9 +101,10 @@ func FuzzParseCueText(f *testing.F) {
 	f.Fuzz(func(t *testing.T, s, language string) {
 		for _, root := range []*vtt.Node{vtt.ParseCueText(s), vtt.ParseCueTextLanguage(s, language)} {
 			require.Equal(t, vtt.RootNode, root.Type)
+			checkParents(t, root)
 			_ = root.HTML()
-			_ = root.Text()
-			_ = root.ChapterTitle()
+			assert.Equal(t, recursiveText(root, false), root.Text())
+			assert.Equal(t, recursiveText(root, true), root.ChapterTitle())
 		}
 	})
 }
