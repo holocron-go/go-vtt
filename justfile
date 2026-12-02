@@ -13,6 +13,14 @@ unit-test path="./...":
 bench path="./..." pattern=".":
   @go test -run '^$' -benchmem -bench {{pattern}} {{path}}
 
+# go test -fuzz runs one target at a time, so run each in turn.
+[group("ci")]
+fuzz time="10s" pattern="^Fuzz":
+  @for target in $(go test -list '{{pattern}}' . | grep '^Fuzz'); do \
+    echo "fuzz: $target"; \
+    go test -run '^$' -fuzz "^$target\$" -fuzztime {{time}} . || exit 1; \
+  done
+
 [group("ci")]
 lint:
   @golangci-lint run -c .golangci.yaml
