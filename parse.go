@@ -9,6 +9,12 @@ import (
 // file that does not start with the WebVTT file signature, and with the error
 // of r; whatever else the file has, it is parsed as WebVTT parsers do: what is
 // not understood is passed over.
+//
+// Parse reads all of r into memory with no limit on its size, and the cues of
+// the file and the nodes of their text take more memory than the bytes they
+// are parsed from. For input that is not trusted, limit what is read, as with
+// io.LimitReader; a file cut at the limit is still parsed, so read one byte
+// past the limit to tell a file that is too large (see the example).
 func Parse(r io.Reader) (*File, error) {
 	b, err := io.ReadAll(r)
 	if err != nil {
@@ -18,7 +24,8 @@ func Parse(r io.Reader) (*File, error) {
 	return ParseBytes(b)
 }
 
-// ParseBytes parses a WebVTT file of b. See Parse.
+// ParseBytes parses a WebVTT file of b. See Parse, and limit the size of b
+// for input that is not trusted.
 func ParseBytes(b []byte) (*File, error) {
 	p := parser{input: decode(b)}
 	if err := p.parse(); err != nil {

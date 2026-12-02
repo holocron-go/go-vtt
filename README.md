@@ -60,6 +60,27 @@ _, err = f.WriteTo(w)
 
 The CSS of `STYLE` blocks is kept as text, and rendering is left to the caller.
 
+### Untrusted input
+
+`vtt.Parse` reads all of its input into memory with no limit on its size, and
+the parsed cues and nodes take more memory than the bytes they come from. For
+input that is not trusted, limit what is read, e.g. with `io.LimitReader`.
+A file cut at the limit is still parsed, so read one byte past the limit to
+reject a file that is too large:
+
+```go
+const maxSize = 1 << 20 // 1 MiB
+
+b, err := io.ReadAll(io.LimitReader(r, maxSize+1))
+if err != nil {
+	return err
+}
+if len(b) > maxSize {
+	return errors.New("vtt: file too large")
+}
+f, err := vtt.ParseBytes(b)
+```
+
 ## Develop
 
 The development environment is a nix dev shell, as in holocron.
