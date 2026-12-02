@@ -50,6 +50,9 @@ type parser struct {
 	pos     int
 	seenCue bool
 	file    File
+	// regions maps the identifier of each region of file to the last region
+	// of the identifier, for cue settings to look a region up in.
+	regions map[string]*Region
 }
 
 // signature is the WebVTT file signature.
@@ -152,7 +155,7 @@ func (p *parser) collectBlock(inHeader bool) {
 			previous = p.pos
 			cue = NewCue(0, 0, "")
 			cue.ID = buffer.String()
-			if p.collectTimingsAndSettings(line, cue) {
+			if collectTimingsAndSettings(line, p.regions, cue) {
 				buffer.Reset()
 				p.seenCue = true
 			} else {
@@ -192,6 +195,10 @@ end:
 	case region != nil:
 		collectRegionSettings(buffer.String(), region)
 		p.file.Regions = append(p.file.Regions, region)
+		if p.regions == nil {
+			p.regions = make(map[string]*Region)
+		}
+		p.regions[region.ID] = region
 	}
 }
 

@@ -8,10 +8,10 @@ import (
 )
 
 // collectTimingsAndSettings collects the timings and settings of line into
-// cue, false if line has no timings.
+// cue, a cue region looked up in regions, false if line has no timings.
 //
 // refs: https://w3c.github.io/webvtt/#collect-webvtt-cue-timings-and-settings
-func (p *parser) collectTimingsAndSettings(line string, cue *Cue) bool {
+func collectTimingsAndSettings(line string, regions map[string]*Region, cue *Cue) bool {
 	pos := skipWhitespace(line, 0)
 	start, pos, ok := collectTimestamp(line, pos)
 	if !ok {
@@ -30,7 +30,7 @@ func (p *parser) collectTimingsAndSettings(line string, cue *Cue) bool {
 	}
 
 	cue.Start, cue.End = start, end
-	parseCueSettings(line[pos:], p.file.Regions, cue)
+	parseCueSettings(line[pos:], regions, cue)
 
 	return true
 }
@@ -51,10 +51,10 @@ func settingNameValue(setting string) (string, string, bool) {
 }
 
 // parseCueSettings parses the settings of input into cue, a cue region
-// looked up in regions.
+// looked up in regions, the last region of each identifier.
 //
 // refs: https://w3c.github.io/webvtt/#parse-the-webvtt-cue-settings
-func parseCueSettings(input string, regions []*Region, cue *Cue) {
+func parseCueSettings(input string, regions map[string]*Region, cue *Cue) {
 	for _, setting := range splitOnASCIIWhitespace(input) {
 		name, value, ok := settingNameValue(setting)
 		if !ok {
@@ -63,7 +63,7 @@ func parseCueSettings(input string, regions []*Region, cue *Cue) {
 
 		switch name {
 		case "region":
-			cue.Region = lastRegion(regions, value)
+			cue.Region = regions[value]
 		case "vertical":
 			switch WritingDirection(value) {
 			case VerticalGrowingLeft, VerticalGrowingRight:
@@ -91,15 +91,17 @@ func parseCueSettings(input string, regions []*Region, cue *Cue) {
 	}
 }
 
-// lastRegion is the last of regions whose identifier is id, or nil.
-func lastRegion(regions []*Region, id string) *Region {
-	for i := len(regions) - 1; i >= 0; i-- {
-		if regions[i].ID == id {
-			return regions[i]
+// lastRegions maps the identifier of each of regions to the last of them of
+// the identifier, nil regions left out.
+func lastRegions(regions []*Region) map[string]*Region {
+	m := make(map[string]*Region, len(regions))
+	for _, region := range regions {
+		if region != nil {
+			m[region.ID] = region
 		}
 	}
 
-	return nil
+	return m
 }
 
 func parseLineSetting(value string, cue *Cue) {

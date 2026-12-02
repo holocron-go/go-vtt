@@ -84,8 +84,9 @@ func (f *File) write(buf *bytes.Buffer) error {
 		}
 	}
 
+	regions := lastRegions(f.Regions)
 	for i, cue := range f.Cues {
-		if err := f.writeCue(buf, cue); err != nil {
+		if err := writeCue(buf, regions, cue); err != nil {
 			return fmt.Errorf("cue %d: %w", i, err)
 		}
 	}
@@ -179,7 +180,7 @@ func writeRegion(buf *bytes.Buffer, r *Region) error {
 	return nil
 }
 
-func (f *File) writeCue(buf *bytes.Buffer, c *Cue) error {
+func writeCue(buf *bytes.Buffer, regions map[string]*Region, c *Cue) error {
 	if c == nil {
 		return invalid("nil cue")
 	}
@@ -193,7 +194,7 @@ func (f *File) writeCue(buf *bytes.Buffer, c *Cue) error {
 		return invalid("negative time")
 	}
 
-	settings, err := f.cueSettings(c)
+	settings, err := cueSettings(regions, c)
 	if err != nil {
 		return err
 	}
@@ -219,11 +220,12 @@ func (f *File) writeCue(buf *bytes.Buffer, c *Cue) error {
 	return nil
 }
 
-// cueSettings are the settings of c, the defaults left out.
-func (f *File) cueSettings(c *Cue) ([]string, error) {
+// cueSettings are the settings of c, the defaults left out. regions maps the
+// identifier of each region of the file to the last region of the identifier.
+func cueSettings(regions map[string]*Region, c *Cue) ([]string, error) {
 	var settings []string
 	if c.Region != nil {
-		if c.Region.ID == "" || lastRegion(f.Regions, c.Region.ID) != c.Region {
+		if c.Region.ID == "" || regions[c.Region.ID] != c.Region {
 			return nil, invalid("the region is not the last region of its id in the file")
 		}
 		if c.Vertical != Horizontal || !c.LineAuto || c.Size != 100 {
