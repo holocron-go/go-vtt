@@ -1,6 +1,7 @@
 package vtt_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -27,6 +28,23 @@ intro
 	// Output:
 	// intro 500ms 2s start
 	// Hello & welcome
+}
+
+func ExampleParseWithOptions() {
+	opts := vtt.ParseOptions{MaxBytes: 1 << 20, MaxCues: 2, MaxNestingDepth: 2}
+
+	f, err := vtt.ParseWithOptions(strings.NewReader("WEBVTT\n\n00:01.000 --> 00:02.000\n<b><i>Hello</i></b>\n"), opts)
+	fmt.Println(len(f.Cues), err)
+
+	_, err = vtt.ParseWithOptions(strings.NewReader("WEBVTT\n\n00:01.000 --> 00:02.000\n<b><i><u>Hello\n"), opts)
+	fmt.Println(errors.Is(err, vtt.ErrTooDeep))
+
+	_, err = vtt.ParseWithOptions(strings.NewReader("WEBVTT\n\n"+strings.Repeat("00:01.000 --> 00:02.000\nHello\n\n", 3)), opts)
+	fmt.Println(errors.Is(err, vtt.ErrTooManyCues))
+	// Output:
+	// 1 <nil>
+	// true
+	// true
 }
 
 func ExampleParseCueText() {

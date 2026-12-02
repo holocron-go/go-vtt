@@ -9,18 +9,41 @@ import (
 // file that does not start with the WebVTT file signature, and with the error
 // of r; whatever else the file has, it is parsed as WebVTT parsers do: what is
 // not understood is passed over.
+//
+// Parse reads all of r into memory with no limit on its size or on its cues.
+// For input that is not trusted, use ParseWithOptions with limits.
 func Parse(r io.Reader) (*File, error) {
+	return ParseWithOptions(r, ParseOptions{})
+}
+
+// ParseWithOptions is Parse with the limits of opts. With opts.MaxBytes, it
+// reads no more than opts.MaxBytes+1 bytes of r, and fails with ErrTooLarge
+// for a file larger than opts.MaxBytes.
+func ParseWithOptions(r io.Reader, opts ParseOptions) (*File, error) {
+	if opts.MaxBytes > 0 {
+		r = io.LimitReader(r, opts.MaxBytes+1)
+	}
 	b, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
 	}
 
-	return ParseBytes(b)
+	return ParseBytesWithOptions(b, opts)
 }
 
 // ParseBytes parses a WebVTT file of b. See Parse.
 func ParseBytes(b []byte) (*File, error) {
-	p := parser{input: decode(b)}
+	return ParseBytesWithOptions(b, ParseOptions{})
+}
+
+// ParseBytesWithOptions parses a WebVTT file of b with the limits of opts.
+// See ParseWithOptions.
+func ParseBytesWithOptions(b []byte, opts ParseOptions) (*File, error) {
+	if opts.MaxBytes > 0 && int64(len(b)) > opts.MaxBytes {
+		return nil, ErrTooLarge
+	}
+
+	p := parser{input: decode(b), opts: opts}
 	if err := p.parse(); err != nil {
 		return nil, err
 	}
@@ -53,6 +76,8 @@ type parser struct {
 	// regions maps the identifier of each region of file to the last region
 	// of the identifier, for cue settings to look a region up in.
 	regions map[string]*Region
+	opts    ParseOptions
+	err     error
 }
 
 // signature is the WebVTT file signature.
@@ -91,12 +116,12 @@ func (p *parser) parse() error {
 	}
 	p.collectLineFeeds()
 
-	for !p.pastEnd() {
+	for !p.pastEnd() && p.err == nil {
 		p.collectBlock(false)
 		p.collectLineFeeds()
 	}
 
-	return nil
+	return p.err
 }
 
 func (p *parser) pastEnd() bool { return p.pos >= len(p.input) }
@@ -189,7 +214,7 @@ end:
 	switch {
 	case cue != nil:
 		cue.Text = buffer.String()
-		p.file.Cues = append(p.file.Cues, cue)
+		p.addCue(cue)
 	case stylesheet:
 		p.file.StyleSheets = append(p.file.StyleSheets, buffer.String())
 	case region != nil:
@@ -200,6 +225,19 @@ end:
 		}
 		p.regions[region.ID] = region
 	}
+}
+
+// addCue adds cue to the file, or fails the parse for a cue past the limits.
+func (p *parser) addCue(cue *Cue) {
+	if p.opts.MaxCues > 0 && len(p.file.Cues) >= p.opts.MaxCues {
+		p.err = ErrTooManyCues
+		return
+	}
+	if p.opts.MaxNestingDepth > 0 && cueTextDepthExceeds(cue.Text, p.opts.MaxNestingDepth) {
+		p.err = ErrTooDeep
+		return
+	}
+	p.file.Cues = append(p.file.Cues, cue)
 }
 
 // isBlockHeader reports whether buffer starts with name, the rest of it ASCII
