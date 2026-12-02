@@ -29,40 +29,57 @@ func (n *Node) HTML() string {
 	return sb.String()
 }
 
-func (n *Node) writeHTML(sb *strings.Builder) {
-	switch n.Type {
-	case RootNode:
-		n.writeChildrenHTML(sb)
-	case TextNode:
-		sb.WriteString(textEscaper.Replace(n.Value))
-	case TimestampNode:
-		sb.WriteString("<?timestamp ")
-		sb.WriteString(FormatTimestamp(n.Timestamp))
-		sb.WriteString(">")
-	default:
-		name := htmlElements[n.Type]
-		sb.WriteString("<")
-		sb.WriteString(name)
-		if len(n.Classes) > 0 {
-			writeAttribute(sb, "class", strings.Join(n.Classes, " "))
-		}
-		switch n.Type {
-		case VoiceNode:
-			writeAttribute(sb, "title", n.Value)
-		case LanguageNode:
-			writeAttribute(sb, "lang", n.Language)
-		}
-		sb.WriteString(">")
-		n.writeChildrenHTML(sb)
-		sb.WriteString("</")
-		sb.WriteString(name)
-		sb.WriteString(">")
-	}
+// htmlStep is a step of the serialization of a tree: a node to open, or the
+// end tag of a node to close.
+type htmlStep struct {
+	node  *Node
+	close bool
 }
 
-func (n *Node) writeChildrenHTML(sb *strings.Builder) {
-	for _, child := range n.Children {
-		child.writeHTML(sb)
+// writeHTML walks n in tree order with a stack of its own rather than by
+// recursion, as the depth of a tree is of the input and unbounded, and an
+// overflow of the goroutine stack cannot be recovered.
+func (n *Node) writeHTML(sb *strings.Builder) {
+	stack := []htmlStep{{node: n}}
+	for len(stack) > 0 {
+		step := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		node := step.node
+		if step.close {
+			sb.WriteString("</")
+			sb.WriteString(htmlElements[node.Type])
+			sb.WriteString(">")
+			continue
+		}
+
+		switch node.Type {
+		case RootNode:
+		case TextNode:
+			sb.WriteString(textEscaper.Replace(node.Value))
+			continue
+		case TimestampNode:
+			sb.WriteString("<?timestamp ")
+			sb.WriteString(FormatTimestamp(node.Timestamp))
+			sb.WriteString(">")
+			continue
+		default:
+			sb.WriteString("<")
+			sb.WriteString(htmlElements[node.Type])
+			if len(node.Classes) > 0 {
+				writeAttribute(sb, "class", strings.Join(node.Classes, " "))
+			}
+			switch node.Type {
+			case VoiceNode:
+				writeAttribute(sb, "title", node.Value)
+			case LanguageNode:
+				writeAttribute(sb, "lang", node.Language)
+			}
+			sb.WriteString(">")
+			stack = append(stack, htmlStep{node: node, close: true})
+		}
+		for i := len(node.Children) - 1; i >= 0; i-- {
+			stack = append(stack, htmlStep{node: node.Children[i]})
+		}
 	}
 }
 

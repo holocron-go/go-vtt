@@ -1,6 +1,8 @@
 package vtt_test
 
 import (
+	"runtime/debug"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -172,4 +174,37 @@ func TestNodeType_String(t *testing.T) {
 
 func TestParseCueText_Text(t *testing.T) {
 	require.Equal(t, "a\nb", vtt.ParseCueText("a\nb").Text())
+}
+
+// TestNode_DeepNesting is of a tree deeper than the goroutine stack would
+// allow a recursive walk of, which would overflow it beyond recovery.
+func TestNode_DeepNesting(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(4 << 20))
+
+	const depth = 200_000
+	n := vtt.ParseCueText(strings.Repeat("<b>", depth) + "x" + strings.Repeat("</b>", depth) + "<ruby><rt>y")
+	assert.Equal(t, "xy", n.Text())
+	assert.Equal(t, "x", n.ChapterTitle())
+	assert.Equal(t, strings.Repeat("<b>", depth)+"x"+strings.Repeat("</b>", depth)+"<ruby><rt>y</rt></ruby>", n.HTML())
+
+	unclosed := vtt.ParseCueText(strings.Repeat("<b>", depth))
+	assert.Empty(t, unclosed.Text())
+	assert.Equal(t, strings.Repeat("<b>", depth)+strings.Repeat("</b>", depth), unclosed.HTML())
+}
+
+// recursiveText is Text as a recursive walk, which FuzzParseCueText checks
+// Text against.
+func recursiveText(n *vtt.Node, skipRubyText bool) string {
+	switch {
+	case n.Type == vtt.TextNode:
+		return n.Value
+	case skipRubyText && n.Type == vtt.RubyTextNode:
+		return ""
+	}
+	var sb strings.Builder
+	for _, child := range n.Children {
+		sb.WriteString(recursiveText(child, skipRubyText))
+	}
+
+	return sb.String()
 }

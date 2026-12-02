@@ -453,14 +453,22 @@ func (n *Node) ChapterTitle() string {
 	return sb.String()
 }
 
+// writeText walks n in tree order with a stack of its own rather than by
+// recursion, as the depth of a tree is of the input and unbounded, and an
+// overflow of the goroutine stack cannot be recovered.
 func (n *Node) writeText(sb *strings.Builder, skipRubyText bool) {
-	switch {
-	case n.Type == TextNode:
-		sb.WriteString(n.Value)
-	case skipRubyText && n.Type == RubyTextNode:
-	default:
-		for _, child := range n.Children {
-			child.writeText(sb, skipRubyText)
+	stack := []*Node{n}
+	for len(stack) > 0 {
+		node := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		switch {
+		case node.Type == TextNode:
+			sb.WriteString(node.Value)
+		case skipRubyText && node.Type == RubyTextNode:
+		default:
+			for i := len(node.Children) - 1; i >= 0; i-- {
+				stack = append(stack, node.Children[i])
+			}
 		}
 	}
 }
