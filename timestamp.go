@@ -1,0 +1,113 @@
+package vtt
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"time"
+)
+
+// ParseTimestamp parses a WebVTT timestamp, [hh:]mm:ss.ttt, the whole of s.
+// The hours are of two or more digits, and the minutes and the seconds of two
+// from 00 to 59. A timestamp too large for a time.Duration is invalid.
+//
+// refs: https://w3c.github.io/webvtt/#webvtt-timestamp
+func ParseTimestamp(s string) (time.Duration, error) {
+	d, pos, ok := collectTimestamp(s, 0)
+	if !ok || pos != len(s) {
+		return 0, fmt.Errorf("%w: %q", ErrInvalidTimestamp, s)
+	}
+
+	return d, nil
+}
+
+// FormatTimestamp formats d as a WebVTT timestamp of all its components,
+// hh:mm:ss.ttt, as getCueAsHTML gives a timestamp: the hours of two digits or
+// more as many as they need. d is truncated to milliseconds; a negative d is
+// formatted as 0, which WebVTT has no timestamp before.
+func FormatTimestamp(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+
+	ms := int64(d / time.Millisecond)
+	return fmt.Sprintf("%02d:%02d:%02d.%03d", ms/3_600_000, ms/60_000%60, ms/1000%60, ms%1000)
+}
+
+// collectTimestamp collects a WebVTT timestamp from s at pos, and is the time
+// and the position after it.
+//
+// refs: https://w3c.github.io/webvtt/#collect-a-webvtt-timestamp
+func collectTimestamp(s string, pos int) (time.Duration, int, bool) {
+	if pos >= len(s) || !isASCIIDigit(s[pos]) {
+		return 0, pos, false
+	}
+
+	digits, pos := collectDigits(s, pos)
+	value1, ok := parseUint(digits)
+	if !ok {
+		return 0, pos, false
+	}
+	hours := len(digits) != 2 || value1 > 59
+
+	if pos >= len(s) || s[pos] != ':' {
+		return 0, pos, false
+	}
+	digits, pos = collectDigits(s, pos+1)
+	if len(digits) != 2 {
+		return 0, pos, false
+	}
+	value2, _ := parseUint(digits)
+
+	var value3 uint64
+	if hours || (pos < len(s) && s[pos] == ':') {
+		if pos >= len(s) || s[pos] != ':' {
+			return 0, pos, false
+		}
+		digits, pos = collectDigits(s, pos+1)
+		if len(digits) != 2 {
+			return 0, pos, false
+		}
+		value3, _ = parseUint(digits)
+	} else {
+		value1, value2, value3 = 0, value1, value2
+	}
+
+	if pos >= len(s) || s[pos] != '.' {
+		return 0, pos, false
+	}
+	digits, pos = collectDigits(s, pos+1)
+	if len(digits) != 3 {
+		return 0, pos, false
+	}
+	value4, _ := parseUint(digits)
+
+	if value2 > 59 || value3 > 59 {
+		return 0, pos, false
+	}
+
+	const maxHours = uint64(math.MaxInt64 / int64(time.Hour))
+	if value1 > maxHours {
+		return 0, pos, false
+	}
+	ms := ((value1*60+value2)*60+value3)*1000 + value4
+	if ms > uint64(math.MaxInt64/int64(time.Millisecond)) {
+		return 0, pos, false
+	}
+
+	return time.Duration(ms) * time.Millisecond, pos, true
+}
+
+func collectDigits(s string, pos int) (string, int) {
+	start := pos
+	for pos < len(s) && isASCIIDigit(s[pos]) {
+		pos++
+	}
+
+	return s[start:pos], pos
+}
+
+func parseUint(digits string) (uint64, bool) {
+	n, err := strconv.ParseUint(digits, 10, 64)
+	return n, err == nil
+}

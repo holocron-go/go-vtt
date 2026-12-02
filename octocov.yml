@@ -1,0 +1,10 @@
+coverage:
+  if: true
+  badge:
+    enabled: true
+  # Hard rule: pull requests below 85% fail CI (`octocov` exits 1).
+  acceptable: current >= 85%
+comment:
+  # Post the coverage report as a pull request comment.
+  if: is_pull_request
+  hide_footer_link: true

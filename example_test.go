@@ -1,0 +1,58 @@
+package vtt_test
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	vtt "github.com/holocron-go/go-vtt"
+)
+
+func ExampleParse() {
+	f, err := vtt.Parse(strings.NewReader(`WEBVTT
+
+intro
+00:00.500 --> 00:02.000 align:start
+<v Roger>Hello</v> &amp; welcome
+`))
+	if err != nil {
+		panic(err)
+	}
+
+	for _, cue := range f.Cues {
+		fmt.Println(cue.ID, cue.Start, cue.End, cue.Align)
+		fmt.Println(cue.Nodes().Text())
+	}
+	// Output:
+	// intro 500ms 2s start
+	// Hello & welcome
+}
+
+func ExampleParseCueText() {
+	n := vtt.ParseCueText("<v.loud Roger>Hi</v> <ruby>漢<rt>kan</rt></ruby>")
+	fmt.Println(n.Children[0].Type, n.Children[0].Value, n.Children[0].Classes)
+	fmt.Println(n.Text())
+	fmt.Println(n.ChapterTitle())
+	fmt.Println(n.HTML())
+	// Output:
+	// Voice Roger [loud]
+	// Hi 漢kan
+	// Hi 漢
+	// <span class="loud" title="Roger">Hi</span> <ruby>漢<rt>kan</rt></ruby>
+}
+
+func ExampleFile_WriteTo() {
+	cue := vtt.NewCue(time.Second, 2500*time.Millisecond, "Hello")
+	cue.LineAuto, cue.Line = false, -1
+
+	f := &vtt.File{Cues: []*vtt.Cue{cue}}
+	if _, err := f.WriteTo(os.Stdout); err != nil {
+		panic(err)
+	}
+	// Output:
+	// WEBVTT
+	//
+	// 00:00:01.000 --> 00:00:02.500 line:-1
+	// Hello
+}
