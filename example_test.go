@@ -3,7 +3,6 @@ package vtt_test
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"time"
@@ -31,31 +30,21 @@ intro
 	// Hello & welcome
 }
 
-// For input that is not trusted, limit what is read: read one byte past the
-// limit to tell a file that is too large from a file of the limit.
-func ExampleParse_limit() {
-	const maxSize = 64
+func ExampleParseWithOptions() {
+	opts := vtt.ParseOptions{MaxBytes: 1 << 20, MaxCues: 2, MaxNestingDepth: 2}
 
-	parse := func(r io.Reader) (*vtt.File, error) {
-		b, err := io.ReadAll(io.LimitReader(r, maxSize+1))
-		if err != nil {
-			return nil, err
-		}
-		if len(b) > maxSize {
-			return nil, errors.New("vtt: file too large")
-		}
-
-		return vtt.ParseBytes(b)
-	}
-
-	f, err := parse(strings.NewReader("WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n"))
+	f, err := vtt.ParseWithOptions(strings.NewReader("WEBVTT\n\n00:01.000 --> 00:02.000\n<b><i>Hello</i></b>\n"), opts)
 	fmt.Println(len(f.Cues), err)
 
-	_, err = parse(strings.NewReader("WEBVTT\n\n" + strings.Repeat("00:01.000 --> 00:02.000\nHello\n\n", 4)))
-	fmt.Println(err)
+	_, err = vtt.ParseWithOptions(strings.NewReader("WEBVTT\n\n00:01.000 --> 00:02.000\n<b><i><u>Hello\n"), opts)
+	fmt.Println(errors.Is(err, vtt.ErrTooDeep))
+
+	_, err = vtt.ParseWithOptions(strings.NewReader("WEBVTT\n\n"+strings.Repeat("00:01.000 --> 00:02.000\nHello\n\n", 3)), opts)
+	fmt.Println(errors.Is(err, vtt.ErrTooManyCues))
 	// Output:
 	// 1 <nil>
-	// vtt: file too large
+	// true
+	// true
 }
 
 func ExampleParseCueText() {

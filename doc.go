@@ -15,8 +15,15 @@ kept as its text, and the rendering of cues is not done here.
 		fmt.Println(cue.Start, cue.End, vtt.ParseCueText(cue.Text).Text())
 	}
 
-Parse reads all of its input into memory, with no limit on its size. For input
-that is not trusted, limit what is read, as with io.LimitReader.
+Parse reads all of its input into memory, with no limit on its size, on its
+cues or on the nesting of their text. For input that is not trusted, use
+ParseWithOptions with the limits of ParseOptions:
+
+	f, err := vtt.ParseWithOptions(r, vtt.ParseOptions{
+		MaxBytes:        1 << 20,
+		MaxCues:         10000,
+		MaxNestingDepth: 64,
+	})
 
 A File, or the cues and regions made with NewCue and NewRegion, is written back
 as WebVTT with File.WriteTo or File.MarshalText.
