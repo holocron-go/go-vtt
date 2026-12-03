@@ -13,8 +13,8 @@ var (
 	// ErrInvalidTimestamp is returned for a string that is not a WebVTT timestamp.
 	ErrInvalidTimestamp = errors.New("vtt: invalid timestamp")
 
-	// ErrInvalid is wrapped by the errors of the writer for a value that WebVTT
-	// cannot hold or that would not be read back as it is.
+	// ErrInvalid is wrapped by the errors of Validate and of the writer for a
+	// value that WebVTT cannot hold or that would not be read back as it is.
 	ErrInvalid = errors.New("vtt: invalid value")
 )
 

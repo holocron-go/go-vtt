@@ -54,6 +54,7 @@ _, err = f.WriteTo(w)
 | `vtt.Parse`, `vtt.ParseBytes`, `vtt.ParseString`, `(*File).UnmarshalText` | parse a file |
 | `vtt.ParseWithOptions`, `vtt.ParseBytesWithOptions` | parse a file with the limits of `vtt.ParseOptions` |
 | `(*File).WriteTo`, `(*File).MarshalText` | write a file (`vtt.ErrInvalid` for what WebVTT cannot hold) |
+| `(*File).Validate`, `(*Cue).Validate`, `(*Region).Validate` | check what the writer checks, without writing (`vtt.ErrInvalid`) |
 | `vtt.NewCue`, `vtt.NewRegion` | a cue and a region of the defaults of WebVTT |
 | `vtt.ParseCueText`, `vtt.ParseCueTextLanguage` | parse cue text into a `*vtt.Node` tree |
 | `(*Node).Text`, `(*Node).ChapterTitle`, `(*Node).HTML` | the text, the chapter title and the HTML of nodes |

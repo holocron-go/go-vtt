@@ -114,8 +114,8 @@ type failingWriter struct{ err error }
 
 func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
 
-func TestFile_MarshalText_Invalid(t *testing.T) {
-	cases := map[string]func(f *vtt.File){
+func invalidFileCases() map[string]func(f *vtt.File) {
+	return map[string]func(f *vtt.File){
 		"description LF":       func(f *vtt.File) { f.Description = "a\nb" },
 		"description CR":       func(f *vtt.File) { f.Description = "a\rb" },
 		"description NULL":     func(f *vtt.File) { f.Description = "a\x00b" },
@@ -165,7 +165,10 @@ func TestFile_MarshalText_Invalid(t *testing.T) {
 		"cue size":  func(f *vtt.File) { f.Cues[1].Size = 100.0001 },
 		"cue align": func(f *vtt.File) { f.Cues[1].Align = "middle" },
 	}
-	for name, mutate := range cases {
+}
+
+func TestFile_MarshalText_Invalid(t *testing.T) {
+	for name, mutate := range invalidFileCases() {
 		f := sampleFile()
 		mutate(f)
 		b, err := f.MarshalText()

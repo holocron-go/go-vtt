@@ -74,3 +74,15 @@ func ExampleFile_WriteTo() {
 	// 00:00:01.000 --> 00:00:02.500 line:-1
 	// Hello
 }
+
+func ExampleFile_Validate() {
+	cue := vtt.NewCue(time.Second, 2*time.Second, "Hello\n\nworld")
+	f := &vtt.File{Cues: []*vtt.Cue{cue}}
+
+	err := f.Validate()
+	fmt.Println(errors.Is(err, vtt.ErrInvalid))
+	fmt.Println(err)
+	// Output:
+	// true
+	// cue 0: vtt: invalid value: text has a blank line
+}
