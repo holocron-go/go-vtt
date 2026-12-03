@@ -26,7 +26,8 @@ ParseWithOptions with the limits of ParseOptions:
 	})
 
 A File, or the cues and regions made with NewCue and NewRegion, is written back
-as WebVTT with File.WriteTo or File.MarshalText.
+as WebVTT with File.WriteTo or File.MarshalText. File.Validate, Cue.Validate and
+Region.Validate check what the writer checks, without writing.
 
 refs: https://w3c.github.io/webvtt/
 */
