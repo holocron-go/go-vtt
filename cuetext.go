@@ -85,7 +85,7 @@ func ParseCueTextLanguage(text, language string) *Node {
 
 func parseCueText(text, language string, hasLanguage bool) *Node {
 	if !utf8.ValidString(text) {
-		text = decodeUTF8([]byte(text))
+		text = decodeUTF8(text)
 	}
 
 	result := &Node{Type: RootNode}

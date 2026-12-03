@@ -111,10 +111,32 @@ func TestParse_Newlines(t *testing.T) {
 
 func TestParse_InvalidUTF8(t *testing.T) {
 	// each maximal subpart of an ill-formed sequence is one U+FFFD.
-	f, err := vtt.ParseBytes([]byte("WEBVTT\n\n00:00.000 --> 00:01.000\n\xE2\x82A\xF0\x9F\x98\xFF\xC0\xE0\x80\xED\xA0\x80\xF4\x90\xE2\x82"))
+	const input = "\xEF\xBB\xBFWEBVTT\n\n00:00.000 --> 00:01.000\n\xE2\x82A\xF0\x9F\x98\xFF\xC0\xE0\x80\xED\xA0\x80\xF4\x90\xE2\x82"
+	const want = "\uFFFDA\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD"
+
+	f, err := vtt.ParseBytes([]byte(input))
 	require.NoError(t, err)
 	require.Len(t, f.Cues, 1)
-	assert.Equal(t, "\uFFFDA\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD", f.Cues[0].Text)
+	assert.Equal(t, want, f.Cues[0].Text)
+
+	f = mustParse(t, input)
+	require.Len(t, f.Cues, 1)
+	assert.Equal(t, want, f.Cues[0].Text)
+}
+
+func TestParseBytes_Copies(t *testing.T) {
+	// the file does not change with b after ParseBytes returns.
+	b := []byte("WEBVTT title\n\nid\n00:00.000 --> 00:01.000\ntext")
+	f, err := vtt.ParseBytes(b)
+	require.NoError(t, err)
+	for i := range b {
+		b[i] = 'x'
+	}
+
+	assert.Equal(t, "title", f.Description)
+	require.Len(t, f.Cues, 1)
+	assert.Equal(t, "id", f.Cues[0].ID)
+	assert.Equal(t, "text", f.Cues[0].Text)
 }
 
 func TestParse_Header(t *testing.T) {

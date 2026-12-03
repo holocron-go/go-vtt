@@ -6,21 +6,20 @@ import (
 )
 
 /*
-decode is the input of the WebVTT parser algorithm from bytes: the bytes
-decoded by the UTF-8 decode of the Encoding Standard, then each NULL replaced by
-U+FFFD and each CRLF pair and each remaining CR replaced by LF.
+decode is the input of the WebVTT parser algorithm from a string of bytes: the
+bytes decoded by the UTF-8 decode of the Encoding Standard, then each NULL
+replaced by U+FFFD and each CRLF pair and each remaining CR replaced by LF.
+
+decode takes a string rather than a []byte so that ParseString parses s with no
+copy of it, and ParseBytes with the one copy of string(b).
 
 refs: https://w3c.github.io/webvtt/#webvtt-parser-algorithm
 refs: https://encoding.spec.whatwg.org/#utf-8-decode
 */
-func decode(b []byte) string {
-	b = trimBOM(b)
-
-	var text string
-	if utf8.Valid(b) {
-		text = string(b)
-	} else {
-		text = decodeUTF8(b)
+func decode(text string) string {
+	text = trimBOM(text)
+	if !utf8.ValidString(text) {
+		text = decodeUTF8(text)
 	}
 
 	if !strings.ContainsAny(text, "\x00\r") {
@@ -46,12 +45,9 @@ func decode(b []byte) string {
 	return sb.String()
 }
 
-func trimBOM(b []byte) []byte {
-	if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
-		return b[3:]
-	}
-
-	return b
+// trimBOM removes the UTF-8 byte order mark, EF BB BF, at the start of s.
+func trimBOM(s string) string {
+	return strings.TrimPrefix(s, "\uFEFF")
 }
 
 // decodeUTF8 is the UTF-8 decoder of the Encoding Standard, which makes one
@@ -59,7 +55,7 @@ func trimBOM(b []byte) []byte {
 // of Go makes one of each byte.
 //
 // refs: https://encoding.spec.whatwg.org/#utf-8-decoder
-func decodeUTF8(b []byte) string {
+func decodeUTF8(b string) string {
 	var sb strings.Builder
 	sb.Grow(len(b))
 

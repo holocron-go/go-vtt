@@ -52,6 +52,17 @@ func benchmarkParse(b *testing.B, s string) {
 	}
 }
 
+func benchmarkParseBytes(b *testing.B, s string) {
+	input := []byte(s)
+	b.SetBytes(int64(len(input)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := vtt.ParseBytes(input); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func benchmarkMarshalText(b *testing.B, s string) {
 	f, err := vtt.ParseString(s)
 	if err != nil {
@@ -69,6 +80,12 @@ func benchmarkMarshalText(b *testing.B, s string) {
 func BenchmarkParse(b *testing.B) {
 	for _, n := range []int{10, 1000, 10000} {
 		b.Run(fmt.Sprintf("cues=%d", n), func(b *testing.B) { benchmarkParse(b, typicalFile(n)) })
+	}
+}
+
+func BenchmarkParseBytes(b *testing.B) {
+	for _, n := range []int{10, 1000, 10000} {
+		b.Run(fmt.Sprintf("cues=%d", n), func(b *testing.B) { benchmarkParseBytes(b, typicalFile(n)) })
 	}
 }
 

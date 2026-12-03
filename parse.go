@@ -43,17 +43,25 @@ func ParseBytesWithOptions(b []byte, opts ParseOptions) (*File, error) {
 		return nil, ErrTooLarge
 	}
 
-	p := parser{input: decode(b), opts: opts}
+	// b may be changed after ParseBytes returns, so it is copied, once, into
+	// the string the strings of the file are of.
+	return parseString(string(b), opts)
+}
+
+// ParseString parses a WebVTT file of s. See Parse.
+func ParseString(s string) (*File, error) {
+	return parseString(s, ParseOptions{})
+}
+
+// parseString parses a WebVTT file of s with the limits of opts, with no copy
+// of s unless it has to be decoded.
+func parseString(s string, opts ParseOptions) (*File, error) {
+	p := parser{input: decode(s), opts: opts}
 	if err := p.parse(); err != nil {
 		return nil, err
 	}
 
 	return &p.file, nil
-}
-
-// ParseString parses a WebVTT file of s. See Parse.
-func ParseString(s string) (*File, error) {
-	return ParseBytes([]byte(s))
 }
 
 // UnmarshalText parses a WebVTT file of text into f. See Parse.
