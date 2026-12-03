@@ -17,7 +17,7 @@ refs: https://w3c.github.io/webvtt/#webvtt-parser-algorithm
 refs: https://encoding.spec.whatwg.org/#utf-8-decode
 */
 func decode(text string) string {
-	text = strings.TrimPrefix(text, "\uFEFF")
+	text = trimBOM(text)
 	if !utf8.ValidString(text) {
 		text = decodeUTF8(text)
 	}
@@ -43,6 +43,11 @@ func decode(text string) string {
 	}
 
 	return sb.String()
+}
+
+// trimBOM removes the UTF-8 byte order mark, EF BB BF, at the start of s.
+func trimBOM(s string) string {
+	return strings.TrimPrefix(s, "\uFEFF")
 }
 
 // decodeUTF8 is the UTF-8 decoder of the Encoding Standard, which makes one
