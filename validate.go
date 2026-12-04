@@ -24,6 +24,22 @@ The error tells the first value found not valid, as "region 1: ..." or
 "cue 2: ...".
 */
 func (f *File) Validate() error {
+	if err := f.validateHeader(); err != nil {
+		return err
+	}
+
+	regions := lastRegions(f.Regions)
+	for i, cue := range f.Cues {
+		if err := validateCueIn(i, cue, regions); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// validateHeader is Validate of all of f but its cues.
+func (f *File) validateHeader() error {
 	if err := checkLine("description", f.Description); err != nil {
 		return err
 	}
@@ -43,15 +59,18 @@ func (f *File) Validate() error {
 		}
 	}
 
-	regions := lastRegions(f.Regions)
-	for i, cue := range f.Cues {
-		if err := cue.Validate(); err != nil {
-			return fmt.Errorf("cue %d: %w", i, err)
-		}
-		if cue.Region != nil && regions[cue.Region.ID] != cue.Region {
-			return fmt.Errorf("cue %d: %w", i,
-				invalid("the region is not the last region of its id in the file"))
-		}
+	return nil
+}
+
+// validateCueIn is Validate of cue i of a file whose regions, by lastRegions,
+// are regions.
+func validateCueIn(i int, cue *Cue, regions map[string]*Region) error {
+	if err := cue.Validate(); err != nil {
+		return fmt.Errorf("cue %d: %w", i, err)
+	}
+	if cue.Region != nil && regions[cue.Region.ID] != cue.Region {
+		return fmt.Errorf("cue %d: %w", i,
+			invalid("the region is not the last region of its id in the file"))
 	}
 
 	return nil

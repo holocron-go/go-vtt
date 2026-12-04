@@ -54,6 +54,8 @@ _, err = f.WriteTo(w)
 | `vtt.Parse`, `vtt.ParseBytes`, `vtt.ParseString`, `(*File).UnmarshalText` | parse a file |
 | `vtt.ParseWithOptions`, `vtt.ParseBytesWithOptions` | parse a file with the limits of `vtt.ParseOptions` |
 | `(*File).WriteTo`, `(*File).MarshalText` | write a file (`vtt.ErrInvalid` for what WebVTT cannot hold) |
+| `vtt.NewDecoder`, `vtt.NewDecoderWithOptions`, `(*Decoder).Header`, `(*Decoder).Next`, `(*Decoder).Cues` | read a file as it goes: the header, then a cue at a time |
+| `vtt.NewEncoder`, `(*Encoder).WriteHeader`, `(*Encoder).WriteCue` | write a file as it goes: the header, then a cue at a time |
 | `(*File).Validate`, `(*Cue).Validate`, `(*Region).Validate` | check what the writer checks, without writing (`vtt.ErrInvalid`) |
 | `vtt.NewCue`, `vtt.NewRegion` | a cue and a region of the defaults of WebVTT |
 | `vtt.ParseCueText`, `vtt.ParseCueTextLanguage` | parse cue text into a `*vtt.Node` tree |
@@ -61,6 +63,39 @@ _, err = f.WriteTo(w)
 | `vtt.ParseTimestamp`, `vtt.FormatTimestamp` | `[hh:]mm:ss.ttt` ⇄ `time.Duration` |
 
 The CSS of `STYLE` blocks is kept as text, and rendering is left to the caller.
+
+### Streaming
+
+`vtt.Parse` and `(*File).WriteTo` hold the whole file in memory. For a large
+file, or a live stream such as the WebVTT segments of HLS, `vtt.Decoder` and
+`vtt.Encoder` read and write it a cue at a time:
+
+```go
+d := vtt.NewDecoder(r) // or vtt.NewDecoderWithOptions(r, opts)
+header, err := d.Header() // the description, the style sheets and the regions
+if err != nil {
+	return err
+}
+
+e := vtt.NewEncoder(w)
+if err := e.WriteHeader(header); err != nil {
+	return err
+}
+for cue, err := range d.Cues() { // or d.Next() until io.EOF
+	if err != nil {
+		return err
+	}
+	if err := e.WriteCue(cue); err != nil {
+		return err
+	}
+}
+```
+
+The decoder parses as `vtt.Parse` does, and the encoder writes what
+`(*File).WriteTo` writes and checks each value as `(*File).Validate` does. But
+neither keeps the file whole on an error: `vtt.Parse` returns no cues, and
+`WriteTo` writes nothing, while the decoder has returned, and the encoder
+written, the cues before the error.
 
 ### Untrusted input
 

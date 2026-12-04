@@ -17,7 +17,12 @@ refs: https://w3c.github.io/webvtt/#webvtt-parser-algorithm
 refs: https://encoding.spec.whatwg.org/#utf-8-decode
 */
 func decode(text string) string {
-	text = trimBOM(text)
+	return decodeText(trimBOM(text))
+}
+
+// decodeText is decode of text, with no byte order mark to remove: text past
+// its start, as a line of a stream.
+func decodeText(text string) string {
 	if !utf8.ValidString(text) {
 		text = decodeUTF8(text)
 	}

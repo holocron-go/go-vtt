@@ -16,6 +16,9 @@ the error is the one of Validate and wraps ErrInvalid.
 
 Times are written to the millisecond, the rest truncated. PauseOnExit is not
 written: a WebVTT file has no such setting.
+
+WriteTo holds the whole file in memory before it writes it. Encoder writes a
+file a cue at a time instead, with no such guarantee for the whole file.
 */
 func (f *File) WriteTo(w io.Writer) (int64, error) {
 	b, err := f.MarshalText()
@@ -41,6 +44,14 @@ func (f *File) MarshalText() ([]byte, error) {
 
 // write writes f, valid by Validate, to buf.
 func (f *File) write(buf *bytes.Buffer) {
+	f.writeHeader(buf)
+	for _, cue := range f.Cues {
+		writeCue(buf, cue)
+	}
+}
+
+// writeHeader writes all of f but its cues to buf.
+func (f *File) writeHeader(buf *bytes.Buffer) {
 	buf.WriteString(signature)
 	if f.Description != "" {
 		buf.WriteString(" ")
@@ -56,10 +67,6 @@ func (f *File) write(buf *bytes.Buffer) {
 
 	for _, region := range f.Regions {
 		writeRegion(buf, region)
-	}
-
-	for _, cue := range f.Cues {
-		writeCue(buf, cue)
 	}
 }
 

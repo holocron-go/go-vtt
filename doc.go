@@ -29,6 +29,30 @@ A File, or the cues and regions made with NewCue and NewRegion, is written back
 as WebVTT with File.WriteTo or File.MarshalText. File.Validate, Cue.Validate and
 Region.Validate check what the writer checks, without writing.
 
+Decoder and Encoder read and write a file as they go, a cue at a time, for a
+large file or a live stream, without holding the whole of it:
+
+	d := vtt.NewDecoder(r)
+	header, err := d.Header() // the description, the style sheets and the regions
+	if err != nil {
+		return err
+	}
+	e := vtt.NewEncoder(w)
+	if err := e.WriteHeader(header); err != nil {
+		return err
+	}
+	for cue, err := range d.Cues() {
+		if err != nil {
+			return err
+		}
+		if err := e.WriteCue(cue); err != nil {
+			return err
+		}
+	}
+
+Unlike Parse and File.WriteTo, they find an error only once they are that far:
+the cues before it are returned, or written, already.
+
 refs: https://w3c.github.io/webvtt/
 */
 package vtt
