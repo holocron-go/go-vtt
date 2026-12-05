@@ -142,6 +142,21 @@ func BenchmarkNodeHTML(b *testing.B) {
 	}
 }
 
+func BenchmarkNodeCueText(b *testing.B) {
+	for name, text := range map[string]string{
+		"typical": benchCueText,
+		"deep":    strings.Repeat("<i><b>", 5000) + "x",
+	} {
+		root := vtt.ParseCueText(text)
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = root.CueText()
+			}
+		})
+	}
+}
+
 func BenchmarkDecoder(b *testing.B) {
 	for _, n := range []int{10, 1000, 10000} {
 		s := typicalFile(n)

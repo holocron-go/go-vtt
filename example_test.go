@@ -60,6 +60,19 @@ func ExampleParseCueText() {
 	// <span class="loud" title="Roger">Hi</span> <ruby>漢<rt>kan</rt></ruby>
 }
 
+func ExampleNode_CueText() {
+	cue := vtt.NewCue(0, time.Second, "<v Roger>Hello <b>you</b></v>")
+	root := cue.Nodes()
+	voice := root.Children[0]
+	voice.Classes = append(voice.Classes, "loud")
+	voice.Children[1].Children[0].Value = "you & me"
+
+	cue.Text = root.CueText()
+	fmt.Println(cue.Text)
+	// Output:
+	// <v.loud Roger>Hello <b>you &amp; me</b></v>
+}
+
 func ExampleFile_WriteTo() {
 	cue := vtt.NewCue(time.Second, 2500*time.Millisecond, "Hello")
 	cue.LineAuto, cue.Line = false, -1
