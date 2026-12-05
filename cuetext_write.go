@@ -58,7 +58,8 @@ func (n *Node) writeCueText(sb *strings.Builder) {
 			continue
 		case node.Type == TimestampNode:
 			sb.WriteString("<")
-			sb.WriteString(FormatTimestamp(node.Timestamp))
+			var ts [maxTimestampLen]byte
+			sb.Write(appendTimestamp(ts[:0], node.Timestamp))
 			sb.WriteString(">")
 			continue
 		case internal:

@@ -164,6 +164,11 @@ func TestNode_HTML(t *testing.T) {
 
 	assert.Equal(t, `<span class="a" title="&lt;&amp;&nbsp;">&gt;</span>`, vtt.ParseCueText("<v.a <&amp;&nbsp;>>").HTML())
 	assert.Equal(t, "a", vtt.ParseCueText("a").Children[0].HTML())
+
+	// a node of an unknown type is its children, as the root is.
+	assert.Equal(t, "<i>x</i>", (&vtt.Node{Type: vtt.NodeType(42), Children: []*vtt.Node{
+		{Type: vtt.ItalicNode, Children: []*vtt.Node{{Type: vtt.TextNode, Value: "x"}}},
+	}}).HTML())
 }
 
 func TestNode_CueText(t *testing.T) {

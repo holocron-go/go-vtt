@@ -26,12 +26,49 @@ func ParseTimestamp(s string) (time.Duration, error) {
 // more as many as they need. d is truncated to milliseconds; a negative d is
 // formatted as 0, which WebVTT has no timestamp before.
 func FormatTimestamp(d time.Duration) string {
+	var buf [maxTimestampLen]byte
+	return string(appendTimestamp(buf[:0], d))
+}
+
+// maxTimestampLen is the length of the longest timestamp appendTimestamp
+// appends: the hours of a time.Duration are of 7 digits at most.
+const maxTimestampLen = len("2562047:00:00.000")
+
+// appendTimestamp appends d formatted as FormatTimestamp does to dst, and is
+// the extended slice.
+func appendTimestamp(dst []byte, d time.Duration) []byte {
 	if d < 0 {
 		d = 0
 	}
 
 	ms := int64(d / time.Millisecond)
-	return fmt.Sprintf("%02d:%02d:%02d.%03d", ms/3_600_000, ms/60_000%60, ms/1000%60, ms%1000)
+	hours := ms / 3_600_000
+	if hours < 10 {
+		dst = append(dst, '0')
+	}
+	dst = strconv.AppendInt(dst, hours, 10)
+	dst = append(dst, ':')
+	dst = appendDigits(dst, ms/60_000%60, 2)
+	dst = append(dst, ':')
+	dst = appendDigits(dst, ms/1000%60, 2)
+	dst = append(dst, '.')
+
+	return appendDigits(dst, ms%1000, 3)
+}
+
+// appendDigits appends the n least significant decimal digits of v, which is
+// not negative, to dst.
+func appendDigits(dst []byte, v int64, n int) []byte {
+	start := len(dst)
+	for range n {
+		dst = append(dst, 0)
+	}
+	for i := len(dst) - 1; i >= start; i-- {
+		dst[i] = byte('0' + v%10)
+		v /= 10
+	}
+
+	return dst
 }
 
 // collectTimestamp collects a WebVTT timestamp from s at pos, and is the time

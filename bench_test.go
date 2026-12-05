@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	vtt "github.com/holocron-go/go-vtt"
 )
@@ -125,6 +126,16 @@ func BenchmarkParseCueText(b *testing.B) {
 			vtt.ParseCueText(deep)
 		}
 	})
+}
+
+var timestampSink string
+
+func BenchmarkFormatTimestamp(b *testing.B) {
+	d := 12*time.Hour + 34*time.Minute + 56*time.Second + 789*time.Millisecond
+	b.ReportAllocs()
+	for b.Loop() {
+		timestampSink = vtt.FormatTimestamp(d)
+	}
 }
 
 func BenchmarkNodeHTML(b *testing.B) {
