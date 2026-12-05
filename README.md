@@ -61,6 +61,8 @@ _, err = f.WriteTo(w)
 | `vtt.NewCue`, `vtt.NewRegion` | a cue and a region of the defaults of WebVTT |
 | `vtt.ParseCueText`, `vtt.ParseCueTextLanguage` | parse cue text into a `*vtt.Node` tree |
 | `(*Node).Text`, `(*Node).ChapterTitle`, `(*Node).HTML` | the text, the chapter title and the HTML of nodes |
+| `(*Node).Children`, `(*Node).AppendChild`, `(*Node).RemoveChild` | the children of a node (`FirstChild` / `NextSibling`), and to edit them |
+| `(*Node).Language`, `(*Node).ClassList` | the applicable language, and the classes as a list |
 | `(*Node).CueText` | nodes as cue text, which `vtt.ParseCueText` parses back (to write an edited tree to `Cue.Text`) |
 | `vtt.ParseTimestamp`, `vtt.FormatTimestamp` | `[hh:]mm:ss.ttt` ⇄ `time.Duration` |
 
