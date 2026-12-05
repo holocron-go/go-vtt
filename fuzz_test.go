@@ -109,6 +109,28 @@ func FuzzParseCueText(f *testing.F) {
 	})
 }
 
+// FuzzCueTextRoundTrip checks the cue text of parsed nodes is parsed back to
+// the same nodes, and is the same cue text again.
+func FuzzCueTextRoundTrip(f *testing.F) {
+	for _, s := range cueTextSeeds {
+		f.Add(s, "")
+		f.Add(s, "en")
+	}
+
+	f.Fuzz(func(t *testing.T, s, language string) {
+		root := vtt.ParseCueText(s)
+		text := root.CueText()
+		back := vtt.ParseCueText(text)
+		require.Equal(t, normalizedShapeOf(root), normalizedShapeOf(back), "cue text %q", text)
+		assert.Equal(t, text, back.CueText())
+
+		root = vtt.ParseCueTextLanguage(s, language)
+		text = root.CueText()
+		back = vtt.ParseCueTextLanguage(text, language)
+		require.Equal(t, normalizedShapeOf(root), normalizedShapeOf(back), "cue text %q", text)
+	})
+}
+
 // FuzzParseTimestamp checks a parsed timestamp is formatted to one parsed back
 // to the same time, and a formatted time is parsed back to it to the
 // millisecond.

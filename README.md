@@ -16,7 +16,8 @@ step, as browsers do:
   `size`, `align`) and the region settings,
 - the cue text parsing rules into a tree of nodes (`<c>`, `<i>`, `<b>`, `<u>`,
   `<ruby>`, `<rt>`, `<v>`, `<lang>`, timestamps, HTML character references),
-  its text, its chapter title and the HTML of its DOM construction.
+  its text, its chapter title, the HTML of its DOM construction, and cue text
+  back from an edited tree.
 
 It was split out of [holocron](https://github.com/poteto0/holocron), whose
 `<track>` element reads WebVTT.
@@ -60,6 +61,7 @@ _, err = f.WriteTo(w)
 | `vtt.NewCue`, `vtt.NewRegion` | a cue and a region of the defaults of WebVTT |
 | `vtt.ParseCueText`, `vtt.ParseCueTextLanguage` | parse cue text into a `*vtt.Node` tree |
 | `(*Node).Text`, `(*Node).ChapterTitle`, `(*Node).HTML` | the text, the chapter title and the HTML of nodes |
+| `(*Node).CueText` | nodes as cue text, which `vtt.ParseCueText` parses back (to write an edited tree to `Cue.Text`) |
 | `vtt.ParseTimestamp`, `vtt.FormatTimestamp` | `[hh:]mm:ss.ttt` ⇄ `time.Duration` |
 
 The CSS of `STYLE` blocks is kept as text, and rendering is left to the caller.

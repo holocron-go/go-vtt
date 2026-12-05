@@ -4,6 +4,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -165,6 +166,54 @@ func TestNode_HTML(t *testing.T) {
 	assert.Equal(t, "a", vtt.ParseCueText("a").Children[0].HTML())
 }
 
+func TestNode_CueText(t *testing.T) {
+	cases := map[string]string{
+		"":           "",
+		"plain text": "plain text",
+		"<c.x.y>a</c><v Ro&quot;ger>b</v><lang en-US>c</lang><ruby>d<rt>e</rt></ruby><i>f</i><b>g</b><u>h</u>": "<c.x.y>a</c><v Ro\"ger>b</v><lang en-US>c</lang><ruby>d<rt>e</rt></ruby><i>f</i><b>g</b><u>h</u>",
+		"<01:02.004>&nbsp;&lt;&amp;&gt;": "<00:01:02.004>\u00a0&lt;&amp;&gt;",
+		"<v.loud  Roger \t Smith >hi":    "<v.loud Roger Smith>hi</v>",
+		"<v A&amp;B&gt;<>x":              "<v A&amp;B&gt;<>x</v>",
+		"<c.a..b.>x":                     "<c.a.b>x</c>",
+		"<v>x</v><lang>y":                "<v>x</v><lang>y</lang>",
+		"<b><i>a</b>b":                   "<b><i>ab</i></b>",
+		"<ruby>漢<rt>kan</ruby>after":     "<ruby>漢<rt>kan</rt></ruby>after",
+		"a<x>b</x>c-->d":                 "abc--&gt;d",
+	}
+	for in, want := range cases {
+		root := vtt.ParseCueText(in)
+		got := root.CueText()
+		assert.Equal(t, want, got, "cue text %q", in)
+		assert.Equal(t, normalizedShapeOf(root), normalizedShapeOf(vtt.ParseCueText(got)), "cue text %q", in)
+	}
+
+	n := vtt.ParseCueTextLanguage("<lang ja><i>a</i></lang><b>b</b>", "en")
+	assert.Equal(t, "<lang ja><i>a</i></lang><b>b</b>", n.CueText())
+	assert.Equal(t, "<i>a</i>", n.Children[0].Children[0].CueText())
+	assert.Equal(t, "b", n.Children[1].Children[0].CueText())
+}
+
+func TestNode_CueText_Edited(t *testing.T) {
+	root := vtt.ParseCueText("<v Roger>Hello <b>you</b></v>")
+	voice := root.Children[0]
+	voice.Classes = append(voice.Classes, "loud")
+	voice.Value = "Roger & <Smith>"
+	voice.Children = voice.Children[:1]
+	voice.Children[0].Value = "1 < 2 & 3 > 2"
+	root.Children = append(root.Children, &vtt.Node{Type: vtt.TimestampNode, Timestamp: 1500 * time.Millisecond})
+	assert.Equal(t, "<v.loud Roger &amp; <Smith&gt;>1 &lt; 2 &amp; 3 &gt; 2</v><00:00:01.500>", root.CueText())
+
+	back := vtt.ParseCueText(root.CueText())
+	assert.Equal(t, "Roger & <Smith>", back.Children[0].Value)
+	assert.Equal(t, []string{"loud"}, back.Children[0].Classes)
+	assert.Equal(t, "1 < 2 & 3 > 2", back.Text())
+
+	// a node of an unknown type is its children, as the root is.
+	assert.Equal(t, "<i>x</i>", (&vtt.Node{Type: vtt.NodeType(42), Children: []*vtt.Node{
+		{Type: vtt.ItalicNode, Children: []*vtt.Node{{Type: vtt.TextNode, Value: "x"}}},
+	}}).CueText())
+}
+
 func TestNodeType_String(t *testing.T) {
 	assert.Equal(t, "Root", vtt.RootNode.String())
 	assert.Equal(t, "RubyText", vtt.RubyTextNode.String())
@@ -187,9 +236,30 @@ func TestNode_DeepNesting(t *testing.T) {
 	assert.Equal(t, "x", n.ChapterTitle())
 	assert.Equal(t, strings.Repeat("<b>", depth)+"x"+strings.Repeat("</b>", depth)+"<ruby><rt>y</rt></ruby>", n.HTML())
 
+	assert.Equal(t, strings.Repeat("<b>", depth)+"x"+strings.Repeat("</b>", depth)+"<ruby><rt>y</rt></ruby>", n.CueText())
+
 	unclosed := vtt.ParseCueText(strings.Repeat("<b>", depth))
 	assert.Empty(t, unclosed.Text())
 	assert.Equal(t, strings.Repeat("<b>", depth)+strings.Repeat("</b>", depth), unclosed.HTML())
+}
+
+// normalizedShapeOf is shapeOf of the adjacent text nodes as one and of none
+// of the empty ones, as the cue text of a tree is parsed back.
+func normalizedShapeOf(n *vtt.Node) shape {
+	s := shape{Type: n.Type, Classes: n.Classes, Language: n.Language, Value: n.Value, Time: n.Timestamp.Milliseconds()}
+	for _, child := range n.Children {
+		c := normalizedShapeOf(child)
+		last := len(s.Children) - 1
+		switch {
+		case c.Type == vtt.TextNode && c.Value == "":
+		case c.Type == vtt.TextNode && last >= 0 && s.Children[last].Type == vtt.TextNode:
+			s.Children[last].Value += c.Value
+		default:
+			s.Children = append(s.Children, c)
+		}
+	}
+
+	return s
 }
 
 // recursiveText is Text as a recursive walk, which FuzzParseCueText checks
