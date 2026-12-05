@@ -128,6 +128,31 @@ func TestParseCueText_CharacterReferences(t *testing.T) {
 	}
 }
 
+func TestParseCueText_AppendChildren(t *testing.T) {
+	// the Children of the nodes share a slice: an append to them does not
+	// change the others.
+	n := vtt.ParseCueText("<i>a</i><b>b</b><u>c</u>")
+	italic, bold := n.Children[0], n.Children[1]
+	italic.Children = append(italic.Children, &vtt.Node{Type: vtt.TextNode, Value: "x"})
+	n.Children = append(n.Children, &vtt.Node{Type: vtt.TextNode, Value: "y"})
+	assert.Equal(t, "ax", italic.Text())
+	assert.Equal(t, "b", bold.Text())
+	assert.Equal(t, "axbcy", n.Text())
+}
+
+func TestParseCueText_Allocs(t *testing.T) {
+	// the nodes, their links and their children, of tags of no classes,
+	// annotations to collapse or character references.
+	for _, s := range []string{
+		strings.Repeat("<b>x</b> ", 100),
+		strings.Repeat("<i><b>", 1000) + "x",
+		strings.Repeat("<v Roger Smith>hi</v><ruby>漢<rt>kan</rt></ruby>", 50),
+	} {
+		allocs := testing.AllocsPerRun(10, func() { vtt.ParseCueText(s) })
+		assert.LessOrEqual(t, allocs, 3.0, "%.20q", s)
+	}
+}
+
 func TestParseCueText_InvalidUTF8(t *testing.T) {
 	assert.Equal(t, "a\uFFFDb", vtt.ParseCueText("a\xE2\x82b").Text())
 }

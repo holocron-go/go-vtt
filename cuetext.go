@@ -52,6 +52,11 @@ applicable language, empty when there is none. Value is the text of a
 TextNode, and the voice name of a VoiceNode. Timestamp is the time of a
 TimestampNode.
 
+The nodes of a tree that ParseCueText returns are made in one block of memory,
+which is kept as long as any of them is, and the strings of the nodes may be
+parts of the parsed text. The Children of each node have no capacity past
+their length, so an append to them does not change the other nodes.
+
 refs: https://w3c.github.io/webvtt/#webvtt-node-object
 */
 type Node struct {
@@ -62,11 +67,6 @@ type Node struct {
 	Language  string
 	Value     string
 	Timestamp time.Duration
-}
-
-func (n *Node) append(child *Node) {
-	child.Parent = n
-	n.Children = append(n.Children, child)
 }
 
 // ParseCueText parses text by the WebVTT cue text parsing rules into the
@@ -94,11 +94,30 @@ func parseCueText(text string, opts cueTextOptions) *Node {
 		text = decodeUTF8(text)
 	}
 
-	result := &Node{Type: RootNode}
-	current := result
+	// The nodes are made in one slice, of the most nodes the text can have,
+	// and linked by index while they are parsed: the Parent and the Children
+	// of each node are set at the end by buildTree.
+	nodes := make([]Node, 1, maxCueTextNodes(text))
+	// linkBuf is the backing array of the links of a short text, so that they
+	// are not allocated.
+	var linkBuf [32]nodeLink
+	links := linkBuf[:1]
+	if cap(nodes) > len(linkBuf) {
+		links = make([]nodeLink, 1, cap(nodes))
+	}
+	add := func(parent int32, node Node) int32 {
+		nodes = append(nodes, node)
+		links = append(links, nodeLink{parent: parent})
+		links[parent].children++
+
+		return int32(len(links) - 1) //nolint:gosec // the nodes are fewer than the bytes of a string.
+	}
+
+	nodes[0].Type = RootNode
+	current := int32(0)
 	var languages []string
 	if opts.language != nil {
-		result.Language = *opts.language
+		nodes[0].Language = *opts.language
 		languages = append(languages, *opts.language)
 	}
 
@@ -107,45 +126,120 @@ func parseCueText(text string, opts cueTextOptions) *Node {
 		token := t.next()
 		switch token.kind {
 		case stringToken:
-			current.append(&Node{Type: TextNode, Value: token.value})
+			add(current, Node{Type: TextNode, Value: token.value})
 		case startTagToken:
 			nodeType, ok := startTagNodes[token.value]
-			if !ok || (nodeType == RubyTextNode && current.Type != RubyNode) {
+			if !ok || (nodeType == RubyTextNode && nodes[current].Type != RubyNode) {
 				continue
 			}
-			node := &Node{Type: nodeType}
+			node := Node{Type: nodeType, Classes: nonEmpty(token.classes)}
 			if nodeType == VoiceNode {
 				node.Value = token.annotation
 			}
 			if nodeType == LanguageNode {
 				languages = append(languages, token.annotation)
 			}
-			for _, class := range token.classes {
-				if class != "" {
-					node.Classes = append(node.Classes, class)
-				}
-			}
 			if len(languages) > 0 {
 				node.Language = languages[len(languages)-1]
 			}
-			current.append(node)
-			current = node
+			current = add(current, node)
 		case endTagToken:
 			nodeType, ok := startTagNodes[token.value]
+			currentType := nodes[current].Type
 			switch {
-			case ok && current.Type == nodeType && nodeType != LanguageNode:
-				current = current.Parent
-			case ok && current.Type == nodeType:
-				current = current.Parent
+			case ok && currentType == nodeType && nodeType != LanguageNode:
+				current = links[current].parent
+			case ok && currentType == nodeType:
+				current = links[current].parent
 				languages = languages[:len(languages)-1]
-			case nodeType == RubyNode && current.Type == RubyTextNode:
-				current = current.Parent.Parent
+			case nodeType == RubyNode && currentType == RubyTextNode:
+				current = links[links[current].parent].parent
 			}
 		case timestampToken:
 			if d, pos, ok := collectTimestamp(token.value, 0); ok && pos == len(token.value) {
-				current.append(&Node{Type: TimestampNode, Timestamp: d})
+				add(current, Node{Type: TimestampNode, Timestamp: d})
 			}
 		}
+	}
+
+	return buildTree(nodes, links)
+}
+
+// nodeLink is the parent of a node, by its index, and the number of its
+// children.
+type nodeLink struct {
+	parent, children int32
+}
+
+// buildTree sets the Parent and the Children of nodes by their links, and
+// returns the root, the first node. The Children of all the nodes are parts of
+// one slice, each of no capacity past its length so that an append to it does
+// not overwrite the others.
+func buildTree(nodes []Node, links []nodeLink) *Node {
+	if len(nodes) > 1 {
+		children := make([]*Node, len(nodes)-1)
+		offset := 0
+		for i := range nodes {
+			if n := int(links[i].children); n > 0 {
+				nodes[i].Children = children[offset : offset : offset+n]
+				offset += n
+			}
+		}
+		for i := 1; i < len(nodes); i++ {
+			parent := &nodes[links[i].parent]
+			nodes[i].Parent = parent
+			parent.Children = append(parent.Children, &nodes[i])
+		}
+	}
+
+	return &nodes[0]
+}
+
+/*
+maxCueTextNodes is the most nodes parseCueText can make of text, the root and
+a node of each string token and of each start tag or timestamp tag. It follows
+the tokenizer where a tag starts and ends, as a "<" is a character of the tag
+before its ">", and a character reference does not consume a "<" or a ">". The
+count is exact but for the tags that make no node: of an unknown name, a <rt>
+out of a <ruby>, or a timestamp that is not valid.
+*/
+func maxCueTextNodes(text string) int {
+	n := 1
+	for i := 0; i < len(text); {
+		if text[i] != '<' {
+			// a string token, up to the next tag.
+			n++
+			end := strings.IndexByte(text[i:], '<')
+			if end < 0 {
+				break
+			}
+			i += end
+			continue
+		}
+		if i+1 >= len(text) || text[i+1] != '/' {
+			n++
+		}
+		end := strings.IndexByte(text[i+1:], '>')
+		if end < 0 {
+			break
+		}
+		i += end + 2
+	}
+
+	return n
+}
+
+// nonEmpty is classes without the empty ones, in place, and nil when none is
+// left.
+func nonEmpty(classes []string) []string {
+	result := classes[:0]
+	for _, class := range classes {
+		if class != "" {
+			result = append(result, class)
+		}
+	}
+	if len(result) == 0 {
+		return nil
 	}
 
 	return result
@@ -200,10 +294,9 @@ type tokenizer struct {
 // refs: https://w3c.github.io/webvtt/#webvtt-cue-text-tokenizer
 func (t *tokenizer) next() token {
 	state := dataState
-	var (
-		result, buffer strings.Builder
-		classes        []string
-	)
+	result := textBuffer{input: t.input}
+	buffer := textBuffer{input: t.input}
+	var classes []string
 
 	for ; ; t.pos++ {
 		if t.pos >= len(t.input) {
@@ -217,12 +310,12 @@ func (t *tokenizer) next() token {
 			case '&':
 				t.characterReference(&result)
 			case '<':
-				if result.Len() > 0 {
+				if result.len() > 0 {
 					return token{kind: stringToken, value: result.String()}
 				}
 				state = tagState
 			default:
-				result.WriteByte(c)
+				result.add(t.pos)
 			}
 		case tagState:
 			switch c {
@@ -236,7 +329,7 @@ func (t *tokenizer) next() token {
 				t.pos++
 				return emit(state, &result, classes, &buffer)
 			default:
-				result.WriteByte(c)
+				result.add(t.pos)
 				if isASCIIDigit(c) {
 					state = timestampTagState
 				} else {
@@ -248,7 +341,7 @@ func (t *tokenizer) next() token {
 			case '\t', '\f', ' ':
 				state = startTagAnnotationState
 			case '\n':
-				buffer.WriteByte(c)
+				buffer.add(t.pos)
 				state = startTagAnnotationState
 			case '.':
 				state = startTagClassState
@@ -256,27 +349,27 @@ func (t *tokenizer) next() token {
 				t.pos++
 				return emit(state, &result, classes, &buffer)
 			default:
-				result.WriteByte(c)
+				result.add(t.pos)
 			}
 		case startTagClassState:
 			switch c {
 			case '\t', '\f', ' ':
 				classes = append(classes, buffer.String())
-				buffer.Reset()
+				buffer.reset()
 				state = startTagAnnotationState
 			case '\n':
 				classes = append(classes, buffer.String())
-				buffer.Reset()
-				buffer.WriteByte(c)
+				buffer.reset()
+				buffer.add(t.pos)
 				state = startTagAnnotationState
 			case '.':
 				classes = append(classes, buffer.String())
-				buffer.Reset()
+				buffer.reset()
 			case '>':
 				t.pos++
 				return emit(state, &result, classes, &buffer)
 			default:
-				buffer.WriteByte(c)
+				buffer.add(t.pos)
 			}
 		case startTagAnnotationState:
 			switch c {
@@ -286,23 +379,82 @@ func (t *tokenizer) next() token {
 				t.pos++
 				return emit(state, &result, classes, &buffer)
 			default:
-				buffer.WriteByte(c)
+				buffer.add(t.pos)
 			}
 		case endTagState, timestampTagState:
 			if c == '>' {
 				t.pos++
 				return emit(state, &result, classes, &buffer)
 			}
-			result.WriteByte(c)
+			result.add(t.pos)
 		}
 	}
 
 	return emit(state, &result, classes, &buffer)
 }
 
+/*
+textBuffer collects the characters of a token. While they are a run of the
+input, it is the substring input[start:end], which is not copied; it copies
+them into a builder only when they are not, at a character reference.
+*/
+type textBuffer struct {
+	input      string
+	start, end int
+	// copied is whether the characters are in builder rather than the input.
+	copied  bool
+	builder strings.Builder
+}
+
+// add adds the character of the input at pos.
+func (b *textBuffer) add(pos int) {
+	switch {
+	case b.copied:
+		b.builder.WriteByte(b.input[pos])
+	case b.start == b.end:
+		b.start, b.end = pos, pos+1
+	case b.end == pos:
+		b.end++
+	default:
+		b.copy().WriteByte(b.input[pos])
+	}
+}
+
+// copy moves the characters into the builder, and returns it to add the
+// characters that are not of the input.
+func (b *textBuffer) copy() *strings.Builder {
+	if !b.copied {
+		b.builder.WriteString(b.input[b.start:b.end])
+		b.copied = true
+	}
+
+	return &b.builder
+}
+
+func (b *textBuffer) len() int {
+	if b.copied {
+		return b.builder.Len()
+	}
+
+	return b.end - b.start
+}
+
+func (b *textBuffer) String() string {
+	if b.copied {
+		return b.builder.String()
+	}
+
+	return b.input[b.start:b.end]
+}
+
+func (b *textBuffer) reset() {
+	b.start, b.end, b.copied = 0, 0, false
+	b.builder.Reset()
+}
+
 // emit is the token the tokenizer gives in state, at a ">" or at the end of
 // the input, of the result, the classes and the buffer collected so far.
-func emit(state tokenizerState, result *strings.Builder, classes []string, buffer *strings.Builder) token {
+func emit(state tokenizerState, result *textBuffer, classes []string, buffer *textBuffer) token {
 	switch state {
 	case tagState, startTagState:
 		return token{kind: startTagToken, value: result.String()}
@@ -326,8 +478,25 @@ func startTag(name string, classes []string, annotation string) token {
 		kind:       startTagToken,
 		value:      name,
 		classes:    classes,
-		annotation: strings.Join(splitOnASCIIWhitespace(annotation), " "),
+		annotation: collapseASCIIWhitespace(annotation),
 	}
+}
+
+// collapseASCIIWhitespace is s with its ASCII whitespace stripped and
+// collapsed into a space. It is s itself, not copied, when s has no
+// whitespace to strip or to collapse.
+func collapseASCIIWhitespace(s string) string {
+	collapsed := true
+	for i := 0; i < len(s) && collapsed; i++ {
+		if isASCIIWhitespace(s[i]) {
+			collapsed = s[i] == ' ' && i > 0 && i < len(s)-1 && !isASCIIWhitespace(s[i+1])
+		}
+	}
+	if collapsed {
+		return s
+	}
+
+	return strings.Join(splitOnASCIIWhitespace(s), " ")
 }
 
 /*
@@ -342,7 +511,7 @@ is resolved here, as the html package does not bound its number.
 
 refs: https://html.spec.whatwg.org/multipage/parsing.html#character-reference-state
 */
-func (t *tokenizer) characterReference(to *strings.Builder) {
+func (t *tokenizer) characterReference(to *textBuffer) {
 	start := t.pos + 1
 	if start < len(t.input) && t.input[start] == '#' {
 		t.numericCharacterReference(to)
@@ -354,18 +523,18 @@ func (t *tokenizer) characterReference(to *strings.Builder) {
 		end++
 	}
 	if end == start {
-		to.WriteByte('&')
+		to.add(t.pos)
 		return
 	}
 	if end < len(t.input) && t.input[end] == ';' {
 		end++
 	}
 
-	to.WriteString(html.UnescapeString(t.input[t.pos:end]))
+	to.copy().WriteString(html.UnescapeString(t.input[t.pos:end]))
 	t.pos = end - 1
 }
 
-func (t *tokenizer) numericCharacterReference(to *strings.Builder) {
+func (t *tokenizer) numericCharacterReference(to *textBuffer) {
 	pos := t.pos + 2
 	hex := pos < len(t.input) && (t.input[pos] == 'x' || t.input[pos] == 'X')
 	if hex {
@@ -389,14 +558,14 @@ func (t *tokenizer) numericCharacterReference(to *strings.Builder) {
 		}
 	}
 	if pos == digits {
-		to.WriteByte('&')
+		to.add(t.pos)
 		return
 	}
 	if pos < len(t.input) && t.input[pos] == ';' {
 		pos++
 	}
 
-	to.WriteRune(numericReference(code))
+	to.copy().WriteRune(numericReference(code))
 	t.pos = pos - 1
 }
 
