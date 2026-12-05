@@ -25,9 +25,21 @@ ParseWithOptions with the limits of ParseOptions:
 		MaxNestingDepth: 64,
 	})
 
+The parser passes over what it does not understand, as WebVTT parsers do. To
+know what it passes over, for authoring or linting, ParseOptions.Warn is called
+with a Diagnostic of each, of its line, and ParseOptions.Strict fails the parse
+with the first one:
+
+	f, err := vtt.ParseWithOptions(r, vtt.ParseOptions{
+		Warn: func(d vtt.Diagnostic) { log.Printf("line %d: %s", d.Line, d.Message) },
+	})
+
 A File, or the cues and regions made with NewCue and NewRegion, is written back
 as WebVTT with File.WriteTo or File.MarshalText. File.Validate, Cue.Validate and
-Region.Validate check what the writer checks, without writing.
+Region.Validate check what the writer checks, without writing. File.ValidateStrict
+and Cue.ValidateStrict also check what a valid WebVTT file has but the writer
+does not need: each cue ends after it starts, and the cues are in the order of
+their start times.
 
 Decoder and Encoder read and write a file as they go, a cue at a time, for a
 large file or a live stream, without holding the whole of it:

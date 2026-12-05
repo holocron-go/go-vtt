@@ -16,9 +16,10 @@ var (
 	ErrTooDeep = errors.New("vtt: the cue text nests too deep")
 )
 
-// ParseOptions are the limits of ParseWithOptions and ParseBytesWithOptions,
-// for input that is not trusted. A limit of zero or less is no limit; the zero
-// ParseOptions parse as Parse does.
+// ParseOptions are the options of ParseWithOptions, ParseBytesWithOptions and
+// NewDecoderWithOptions: limits, for input that is not trusted, and the
+// diagnostics of the parse, for authoring and linting. A limit of zero or less
+// is no limit; the zero ParseOptions parse as Parse does.
 type ParseOptions struct {
 	// MaxBytes is the largest size of a file in bytes, before it is decoded.
 	// The parse fails with ErrTooLarge for a larger file.
@@ -33,6 +34,19 @@ type ParseOptions struct {
 	// above it but the root, plus one. The parse fails with ErrTooDeep for a
 	// file of a cue that nests deeper.
 	MaxNestingDepth int
+
+	// Warn, if not nil, is called with each Diagnostic of the file as the
+	// parser finds them, a block at a time: what it passes over, and what a
+	// valid WebVTT file does not have. The parse goes on as it does
+	// with no Warn. A Decoder reports the diagnostics of a cue before it
+	// returns the cue.
+	Warn func(Diagnostic)
+
+	// Strict fails the parse with the first Diagnostic of the file, which
+	// wraps ErrInvalid, after it is reported to Warn. It checks what the
+	// diagnostics are of and no more: not the CSS of a style sheet or the
+	// cue text, for one.
+	Strict bool
 }
 
 // cueTextDepthExceeds reports whether the nodes of text, as parseCueText

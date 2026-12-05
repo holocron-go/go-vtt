@@ -1,6 +1,7 @@
 package vtt_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -87,6 +88,48 @@ func FuzzRoundTrip(f *testing.F) {
 		again, err := got.MarshalText()
 		require.NoError(t, err)
 		assert.Equal(t, string(b), string(again))
+	})
+}
+
+// FuzzParseOptionsWarn checks Warn does not change what is parsed, and Strict
+// fails with the first diagnostic, the decoder alike.
+func FuzzParseOptionsWarn(f *testing.F) {
+	for _, s := range fileSeeds {
+		f.Add(s)
+	}
+
+	f.Fuzz(func(t *testing.T, s string) {
+		want, wantErr := vtt.ParseString(s)
+		var diagnostics []vtt.Diagnostic
+		got, err := vtt.ParseBytesWithOptions([]byte(s), vtt.ParseOptions{Warn: func(d vtt.Diagnostic) {
+			require.GreaterOrEqual(t, d.Line, 2) // the signature line has none
+			diagnostics = append(diagnostics, d)
+		}})
+		require.Equal(t, wantErr, err)
+		require.Equal(t, want, got)
+
+		_, strictErr := vtt.ParseBytesWithOptions([]byte(s), vtt.ParseOptions{Strict: true})
+		var d vtt.Diagnostic
+		switch {
+		case err != nil:
+			require.Equal(t, err, strictErr)
+		case len(diagnostics) == 0:
+			require.NoError(t, strictErr)
+		default:
+			require.ErrorAs(t, strictErr, &d)
+			require.Equal(t, diagnostics[0], d)
+		}
+
+		var decoded []vtt.Diagnostic
+		dec := vtt.NewDecoderWithOptions(strings.NewReader(s), vtt.ParseOptions{Warn: func(d vtt.Diagnostic) {
+			decoded = append(decoded, d)
+		}})
+		for _, err := range dec.Cues() {
+			if err != nil {
+				break
+			}
+		}
+		require.Equal(t, diagnostics, decoded)
 	})
 }
 

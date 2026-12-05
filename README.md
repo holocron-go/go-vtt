@@ -58,6 +58,8 @@ _, err = f.WriteTo(w)
 | `vtt.NewDecoder`, `vtt.NewDecoderWithOptions`, `(*Decoder).Header`, `(*Decoder).Next`, `(*Decoder).Cues` | read a file as it goes: the header, then a cue at a time |
 | `vtt.NewEncoder`, `(*Encoder).WriteHeader`, `(*Encoder).WriteCue` | write a file as it goes: the header, then a cue at a time |
 | `(*File).Validate`, `(*Cue).Validate`, `(*Region).Validate` | check what the writer checks, without writing (`vtt.ErrInvalid`) |
+| `(*File).ValidateStrict`, `(*Cue).ValidateStrict` | also check that each cue ends after it starts and the cues are in the order of their start times, as a valid WebVTT file has them |
+| `vtt.ParseOptions.Warn`, `vtt.ParseOptions.Strict`, `vtt.Diagnostic` | report what the parser passes over, by line, or fail on it |
 | `vtt.NewCue`, `vtt.NewRegion` | a cue and a region of the defaults of WebVTT |
 | `vtt.ParseCueText`, `vtt.ParseCueTextLanguage` | parse cue text into a `*vtt.Node` tree |
 | `(*Node).Text`, `(*Node).ChapterTitle`, `(*Node).HTML` | the text, the chapter title and the HTML of nodes |
@@ -117,6 +119,29 @@ f, err := vtt.ParseWithOptions(r, vtt.ParseOptions{
 ```
 
 A limit of zero is no limit.
+
+### Diagnostics
+
+The parser passes over what it does not understand, as browsers do. For
+authoring or linting, `vtt.ParseOptions.Warn` reports each part of the file
+that is passed over, or that a valid WebVTT file does not have, with its line:
+text after the signature line, blocks that are not a cue, a style sheet, a
+region or a comment (as a cue of timings not valid), cue and region settings
+that are unknown or not valid, a cue setting of no region, a region dropped by
+a cue setting, a region of no id or of an id given before, and cues that do not
+end after they start or that start before the cue before them.
+
+```go
+f, err := vtt.ParseWithOptions(r, vtt.ParseOptions{
+	Warn: func(d vtt.Diagnostic) {
+		log.Printf("line %d: %s", d.Line, d.Message)
+	},
+	Strict: false, // true fails the parse with the first vtt.Diagnostic (vtt.ErrInvalid)
+})
+```
+
+The writer does not check the times, so that a parsed file is written back as
+it is. `(*File).ValidateStrict` checks them before writing.
 
 ## Develop
 
