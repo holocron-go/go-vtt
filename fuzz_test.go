@@ -137,3 +137,35 @@ func FuzzParseTimestamp(f *testing.F) {
 		assert.Equal(t, want, back, "formatted %q", formatted)
 	})
 }
+
+// FuzzDecoder checks a decoder of any input, read in the ways readers read,
+// has the file and the error of Parse.
+func FuzzDecoder(f *testing.F) {
+	for _, s := range fileSeeds {
+		f.Add(s)
+	}
+
+	f.Fuzz(func(t *testing.T, s string) {
+		requireDecodesAsParse(t, s)
+	})
+}
+
+// FuzzEncoder checks an encoder writes a parsed file as MarshalText does.
+func FuzzEncoder(f *testing.F) {
+	for _, s := range fileSeeds {
+		f.Add(s)
+	}
+
+	f.Fuzz(func(t *testing.T, s string) {
+		file, err := vtt.ParseString(s)
+		if err != nil {
+			return
+		}
+		want, wantErr := file.MarshalText()
+		got, err := encode(file)
+		require.Equal(t, wantErr, err)
+		if wantErr == nil {
+			assert.Equal(t, string(want), string(got))
+		}
+	})
+}

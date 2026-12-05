@@ -2,6 +2,7 @@ package vtt_test
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -136,6 +137,51 @@ func BenchmarkNodeHTML(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				_ = root.HTML()
+			}
+		})
+	}
+}
+
+func BenchmarkDecoder(b *testing.B) {
+	for _, n := range []int{10, 1000, 10000} {
+		s := typicalFile(n)
+		b.Run(fmt.Sprintf("cues=%d", n), func(b *testing.B) {
+			b.SetBytes(int64(len(s)))
+			b.ReportAllocs()
+			for b.Loop() {
+				d := vtt.NewDecoder(strings.NewReader(s))
+				for _, err := range d.Cues() {
+					if err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkEncoder(b *testing.B) {
+	for _, n := range []int{10, 1000, 10000} {
+		s := typicalFile(n)
+		f, err := vtt.ParseString(s)
+		if err != nil {
+			b.Fatal(err)
+		}
+		header := *f
+		header.Cues = nil
+		b.Run(fmt.Sprintf("cues=%d", n), func(b *testing.B) {
+			b.SetBytes(int64(len(s)))
+			b.ReportAllocs()
+			for b.Loop() {
+				e := vtt.NewEncoder(io.Discard)
+				if err := e.WriteHeader(&header); err != nil {
+					b.Fatal(err)
+				}
+				for _, cue := range f.Cues {
+					if err := e.WriteCue(cue); err != nil {
+						b.Fatal(err)
+					}
+				}
 			}
 		})
 	}

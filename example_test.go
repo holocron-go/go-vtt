@@ -86,3 +86,55 @@ func ExampleFile_Validate() {
 	// true
 	// cue 0: vtt: invalid value: text has a blank line
 }
+
+func ExampleDecoder() {
+	d := vtt.NewDecoder(strings.NewReader(`WEBVTT - a stream
+
+REGION
+id:bottom width:80%
+
+00:00.000 --> 00:01.000 region:bottom
+first
+
+00:01.000 --> 00:02.000
+second
+`))
+
+	header, err := d.Header()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(header.Description, len(header.Regions))
+
+	for cue, err := range d.Cues() {
+		if err != nil {
+			panic(err)
+		}
+		fmt.Println(cue.Start, cue.Text, cue.Region != nil)
+	}
+	// Output:
+	// - a stream 1
+	// 0s first true
+	// 1s second false
+}
+
+func ExampleEncoder() {
+	e := vtt.NewEncoder(os.Stdout)
+	if err := e.WriteHeader(&vtt.File{Description: "- live"}); err != nil {
+		panic(err)
+	}
+	for i, text := range []string{"Hello", "world"} {
+		start := time.Duration(i) * time.Second
+		if err := e.WriteCue(vtt.NewCue(start, start+time.Second, text)); err != nil {
+			panic(err)
+		}
+	}
+	// Output:
+	// WEBVTT - live
+	//
+	// 00:00:00.000 --> 00:00:01.000
+	// Hello
+	//
+	// 00:00:01.000 --> 00:00:02.000
+	// world
+}
