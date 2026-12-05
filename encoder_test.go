@@ -15,8 +15,13 @@ import (
 
 // encode writes f with an encoder, the header then each cue.
 func encode(f *vtt.File) ([]byte, error) {
+	return encodeWithOptions(f, vtt.WriteOptions{})
+}
+
+// encodeWithOptions is encode with an encoder of opts.
+func encodeWithOptions(f *vtt.File, opts vtt.WriteOptions) ([]byte, error) {
 	var buf bytes.Buffer
-	e := vtt.NewEncoder(&buf)
+	e := vtt.NewEncoderWithOptions(&buf, opts)
 	header := *f
 	header.Cues = nil
 	if err := e.WriteHeader(&header); err != nil {
@@ -52,6 +57,16 @@ func TestEncoder_AsMarshalText(t *testing.T) {
 		_, err := encode(f)
 		require.ErrorIs(t, err, vtt.ErrInvalid, name)
 		assert.Equal(t, wantErr.Error(), err.Error(), name)
+	}
+}
+
+func TestEncoder_WithOptions(t *testing.T) {
+	for _, opts := range allWriteOptions() {
+		want, err := sampleFile().MarshalTextWithOptions(opts)
+		require.NoError(t, err)
+		got, err := encodeWithOptions(sampleFile(), opts)
+		require.NoError(t, err)
+		assert.Equal(t, string(want), string(got), "%+v", opts)
 	}
 }
 

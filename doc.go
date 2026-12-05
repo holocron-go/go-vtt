@@ -35,9 +35,12 @@ with the first one:
 	})
 
 A File, or the cues and regions made with NewCue and NewRegion, is written back
-as WebVTT with File.WriteTo or File.MarshalText. File.Validate, Cue.Validate and
-Region.Validate check what the writer checks, without writing. File.ValidateStrict
-and Cue.ValidateStrict also check what a valid WebVTT file has but the writer
+as WebVTT with File.WriteTo or File.MarshalText, or with WriteToWithOptions,
+MarshalTextWithOptions and NewEncoderWithOptions as WriteOptions tell: the line
+breaks, the blank lines between blocks, the settings of default values and the
+hours of timestamps. File.Validate, Cue.Validate and Region.Validate check what
+the writer checks, without writing. File.ValidateStrict and Cue.ValidateStrict
+also check what a valid WebVTT file has but the writer
 does not need: each cue ends after it starts, and the cues are in the order of
 their start times.
 

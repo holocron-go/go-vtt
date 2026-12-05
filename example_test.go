@@ -170,6 +170,21 @@ second
 	// 1s second false
 }
 
+func ExampleFile_WriteToWithOptions() {
+	cue := vtt.NewCue(time.Second, 2500*time.Millisecond, "Hello")
+
+	f := &vtt.File{Cues: []*vtt.Cue{cue}}
+	opts := vtt.WriteOptions{ExplicitDefaults: true, OmitZeroHours: true}
+	if _, err := f.WriteToWithOptions(os.Stdout, opts); err != nil {
+		panic(err)
+	}
+	// Output:
+	// WEBVTT
+	//
+	// 00:01.000 --> 00:02.500 size:100% align:center
+	// Hello
+}
+
 func ExampleEncoder() {
 	e := vtt.NewEncoder(os.Stdout)
 	if err := e.WriteHeader(&vtt.File{Description: "- live"}); err != nil {

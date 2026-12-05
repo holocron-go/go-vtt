@@ -55,6 +55,7 @@ _, err = f.WriteTo(w)
 | `vtt.Parse`, `vtt.ParseBytes`, `vtt.ParseString`, `(*File).UnmarshalText` | parse a file |
 | `vtt.ParseWithOptions`, `vtt.ParseBytesWithOptions` | parse a file with the limits of `vtt.ParseOptions` |
 | `(*File).WriteTo`, `(*File).MarshalText` | write a file (`vtt.ErrInvalid` for what WebVTT cannot hold) |
+| `(*File).WriteToWithOptions`, `(*File).MarshalTextWithOptions`, `vtt.NewEncoderWithOptions` | write a file as `vtt.WriteOptions` tell: line breaks, blank lines, default settings, timestamps |
 | `vtt.NewDecoder`, `vtt.NewDecoderWithOptions`, `(*Decoder).Header`, `(*Decoder).Next`, `(*Decoder).Cues` | read a file as it goes: the header, then a cue at a time |
 | `vtt.NewEncoder`, `(*Encoder).WriteHeader`, `(*Encoder).WriteCue` | write a file as it goes: the header, then a cue at a time |
 | `(*File).Validate`, `(*Cue).Validate`, `(*Region).Validate` | check what the writer checks, without writing (`vtt.ErrInvalid`) |
@@ -102,6 +103,22 @@ The decoder parses as `vtt.Parse` does, and the encoder writes what
 neither keeps the file whole on an error: `vtt.Parse` returns no cues, and
 `WriteTo` writes nothing, while the decoder has returned, and the encoder
 written, the cues before the error.
+
+### Write options
+
+`vtt.WriteOptions` tell how a file is written, not what: the file is parsed
+back to the same file whatever they are. The zero `WriteOptions` write as
+`(*File).WriteTo` does.
+
+```go
+_, err = f.WriteToWithOptions(w, vtt.WriteOptions{
+	CRLF:             true, // "\r\n" line breaks instead of "\n"
+	BlankLines:       2,    // blank lines before each block (less than 1 is 1)
+	ExplicitDefaults: true, // also write size:100%, align:center and line:N,start
+	OmitZeroHours:    true, // mm:ss.ttt for a time less than an hour
+})
+// or vtt.NewEncoderWithOptions(w, opts) to write it a cue at a time
+```
 
 ### Untrusted input
 
