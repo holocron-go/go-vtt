@@ -87,7 +87,7 @@ func (r *Region) Validate() error {
 	if r == nil {
 		return invalid("nil region")
 	}
-	if strings.ContainsFunc(r.ID, isASCIIWhitespace) {
+	if strings.ContainsFunc(r.ID, isASCIIWhitespace[rune]) {
 		return invalid("id %q has ASCII whitespace", r.ID)
 	}
 	if err := checkLine("id", r.ID); err != nil {

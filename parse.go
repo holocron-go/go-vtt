@@ -245,77 +245,93 @@ func (p *parser) skipBlankLines() bool {
 	}
 }
 
+// block is the state of collectBlock: the block collected so far.
+type block struct {
+	inHeader   bool
+	lineCount  int
+	buffer     strings.Builder
+	seenArrow  bool
+	cue        *Cue
+	stylesheet bool
+	region     *Region
+}
+
 // collectBlock collects a WebVTT block, and adds the style sheet or the region
 // it is to the file, or is the cue it is.
 //
 // refs: https://w3c.github.io/webvtt/#collect-a-webvtt-block
 func (p *parser) collectBlock(inHeader bool) *Cue {
-	var (
-		lineCount  int
-		buffer     strings.Builder
-		seenArrow  bool
-		cue        *Cue
-		stylesheet bool
-		region     *Region
-	)
-
-lines:
+	b := block{inHeader: inHeader}
 	for {
 		line, ok := p.readLine()
-		if !ok {
+		if !ok || !p.collectBlockLine(&b, line) {
 			break
-		}
-		lineCount++
-
-		switch {
-		case strings.Contains(line, "-->"):
-			if inHeader || (lineCount != 1 && (lineCount != 2 || seenArrow)) {
-				// the line starts the next block.
-				p.unreadLine(line)
-				break lines
-			}
-
-			seenArrow = true
-			cue = NewCue(0, 0, "")
-			cue.ID = buffer.String()
-			if collectTimingsAndSettings(line, p.regions, cue) {
-				buffer.Reset()
-				p.seenCue = true
-			} else {
-				cue = nil
-			}
-		case line == "":
-			break lines
-		default:
-			if !inHeader && lineCount == 2 && !p.seenCue {
-				if isBlockHeader(buffer.String(), "STYLE") {
-					stylesheet = true
-					buffer.Reset()
-				} else if isBlockHeader(buffer.String(), "REGION") {
-					region = NewRegion()
-					buffer.Reset()
-				}
-			}
-			if buffer.Len() > 0 {
-				buffer.WriteByte('\n')
-			}
-			buffer.WriteString(line)
 		}
 	}
 
+	return p.finishBlock(&b)
+}
+
+// collectBlockLine collects line into b, and reports whether the block goes
+// on past it. A line that starts the next block is given back to be read
+// again.
+func (p *parser) collectBlockLine(b *block, line string) bool {
+	b.lineCount++
+
 	switch {
-	case cue != nil:
-		cue.Text = buffer.String()
-		return cue
-	case stylesheet:
-		p.file.StyleSheets = append(p.file.StyleSheets, buffer.String())
-	case region != nil:
-		collectRegionSettings(buffer.String(), region)
-		p.file.Regions = append(p.file.Regions, region)
+	case strings.Contains(line, "-->"):
+		if b.inHeader || (b.lineCount != 1 && (b.lineCount != 2 || b.seenArrow)) {
+			// the line starts the next block.
+			p.unreadLine(line)
+			return false
+		}
+
+		b.seenArrow = true
+		b.cue = NewCue(0, 0, "")
+		b.cue.ID = b.buffer.String()
+		if collectTimingsAndSettings(line, p.regions, b.cue) {
+			b.buffer.Reset()
+			p.seenCue = true
+		} else {
+			b.cue = nil
+		}
+	case line == "":
+		return false
+	default:
+		if !b.inHeader && b.lineCount == 2 && !p.seenCue {
+			if isBlockHeader(b.buffer.String(), "STYLE") {
+				b.stylesheet = true
+				b.buffer.Reset()
+			} else if isBlockHeader(b.buffer.String(), "REGION") {
+				b.region = NewRegion()
+				b.buffer.Reset()
+			}
+		}
+		if b.buffer.Len() > 0 {
+			b.buffer.WriteByte('\n')
+		}
+		b.buffer.WriteString(line)
+	}
+
+	return true
+}
+
+// finishBlock adds the style sheet or the region of b to the file, or is the
+// cue of b.
+func (p *parser) finishBlock(b *block) *Cue {
+	switch {
+	case b.cue != nil:
+		b.cue.Text = b.buffer.String()
+		return b.cue
+	case b.stylesheet:
+		p.file.StyleSheets = append(p.file.StyleSheets, b.buffer.String())
+	case b.region != nil:
+		collectRegionSettings(b.buffer.String(), b.region)
+		p.file.Regions = append(p.file.Regions, b.region)
 		if p.regions == nil {
 			p.regions = make(map[string]*Region)
 		}
-		p.regions[region.ID] = region
+		p.regions[b.region.ID] = b.region
 	}
 
 	return nil
@@ -331,14 +347,23 @@ func isBlockHeader(buffer, name string) bool {
 // asciiWhitespace are the ASCII whitespace of the Infra Standard.
 const asciiWhitespace = "\t\n\f\r "
 
-func isASCIIWhitespace(c rune) bool {
+// char is a byte, of a string looked at a byte at a time, or a rune, of the
+// functions of the strings package. The character classes are of ASCII only,
+// so they are the same of both, and a rune is not truncated to a byte.
+type char interface{ ~byte | ~rune }
+
+func isASCIIWhitespace[C char](c C) bool {
 	return c == '\t' || c == '\n' || c == '\f' || c == '\r' || c == ' '
 }
 
-func isASCIIDigit(c byte) bool { return '0' <= c && c <= '9' }
+func isASCIIDigit[C char](c C) bool { return '0' <= c && c <= '9' }
+
+func isASCIIAlphanumeric[C char](c C) bool {
+	return isASCIIDigit(c) || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+}
 
 // splitOnASCIIWhitespace splits s on ASCII whitespace, leaving out empty
 // tokens.
 func splitOnASCIIWhitespace(s string) []string {
-	return strings.FieldsFunc(s, isASCIIWhitespace)
+	return strings.FieldsFunc(s, isASCIIWhitespace[rune])
 }
