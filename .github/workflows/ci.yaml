@@ -48,6 +48,28 @@ jobs:
       - name: Run fuzz tests
         run: nix develop --command just fuzz 30s
 
+  # Verify the module builds and passes tests on every supported Go release:
+  # the minimum declared in go.mod and the latest stable.
+  compat:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        go-version: ["1.26.x", "stable"]
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go-version }}
+      - name: Run tests
+        env:
+          GOTOOLCHAIN: local
+        run: go test -race ./...
+
   test:
     runs-on: ubuntu-latest
 
