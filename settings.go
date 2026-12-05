@@ -36,7 +36,7 @@ func collectTimingsAndSettings(line string, regions map[string]*Region, cue *Cue
 }
 
 func skipWhitespace(s string, pos int) int {
-	for pos < len(s) && isASCIIWhitespace(rune(s[pos])) {
+	for pos < len(s) && isASCIIWhitespace(s[pos]) {
 		pos++
 	}
 
@@ -141,6 +141,9 @@ func parseLineSetting(value string, cue *Cue) {
 // parseLineNumber is the number of a line setting not a percentage: an
 // optional "-", then digits with at most one "." between two of them.
 func parseLineNumber(s string) (float64, bool) {
+	if s == "" {
+		return 0, false
+	}
 	if strings.Trim(s, "-.0123456789") != "" || strings.Contains(s[1:], "-") || strings.Count(s, ".") > 1 {
 		return 0, false
 	}

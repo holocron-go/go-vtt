@@ -74,16 +74,22 @@ func (n *Node) append(child *Node) {
 //
 // refs: https://w3c.github.io/webvtt/#cue-text-parsing-rules
 func ParseCueText(text string) *Node {
-	return parseCueText(text, "", false)
+	return parseCueText(text, cueTextOptions{})
 }
 
 // ParseCueTextLanguage is ParseCueText with a fallback language, the
 // applicable language of the root and of the nodes out of a <lang>.
 func ParseCueTextLanguage(text, language string) *Node {
-	return parseCueText(text, language, true)
+	return parseCueText(text, cueTextOptions{language: &language})
 }
 
-func parseCueText(text, language string, hasLanguage bool) *Node {
+// cueTextOptions are the options of parseCueText.
+type cueTextOptions struct {
+	// language is the fallback language, nil for none.
+	language *string
+}
+
+func parseCueText(text string, opts cueTextOptions) *Node {
 	if !utf8.ValidString(text) {
 		text = decodeUTF8(text)
 	}
@@ -91,9 +97,9 @@ func parseCueText(text, language string, hasLanguage bool) *Node {
 	result := &Node{Type: RootNode}
 	current := result
 	var languages []string
-	if hasLanguage {
-		result.Language = language
-		languages = append(languages, language)
+	if opts.language != nil {
+		result.Language = *opts.language
+		languages = append(languages, *opts.language)
 	}
 
 	t := tokenizer{input: text}
@@ -228,7 +234,7 @@ func (t *tokenizer) next() token {
 				state = endTagState
 			case '>':
 				t.pos++
-				return token{kind: startTagToken}
+				return emit(state, &result, classes, &buffer)
 			default:
 				result.WriteByte(c)
 				if isASCIIDigit(c) {
@@ -248,7 +254,7 @@ func (t *tokenizer) next() token {
 				state = startTagClassState
 			case '>':
 				t.pos++
-				return token{kind: startTagToken, value: result.String()}
+				return emit(state, &result, classes, &buffer)
 			default:
 				result.WriteByte(c)
 			}
@@ -268,7 +274,7 @@ func (t *tokenizer) next() token {
 				buffer.Reset()
 			case '>':
 				t.pos++
-				return token{kind: startTagToken, value: result.String(), classes: append(classes, buffer.String())}
+				return emit(state, &result, classes, &buffer)
 			default:
 				buffer.WriteByte(c)
 			}
@@ -278,25 +284,25 @@ func (t *tokenizer) next() token {
 				t.characterReference(&buffer)
 			case '>':
 				t.pos++
-				return startTag(result.String(), classes, buffer.String())
+				return emit(state, &result, classes, &buffer)
 			default:
 				buffer.WriteByte(c)
 			}
-		case endTagState:
+		case endTagState, timestampTagState:
 			if c == '>' {
 				t.pos++
-				return token{kind: endTagToken, value: result.String()}
-			}
-			result.WriteByte(c)
-		case timestampTagState:
-			if c == '>' {
-				t.pos++
-				return token{kind: timestampToken, value: result.String()}
+				return emit(state, &result, classes, &buffer)
 			}
 			result.WriteByte(c)
 		}
 	}
 
+	return emit(state, &result, classes, &buffer)
+}
+
+// emit is the token the tokenizer gives in state, at a ">" or at the end of
+// the input, of the result, the classes and the buffer collected so far.
+func emit(state tokenizerState, result *strings.Builder, classes []string, buffer *strings.Builder) token {
 	switch state {
 	case tagState, startTagState:
 		return token{kind: startTagToken, value: result.String()}
@@ -427,10 +433,6 @@ func digitValue(c byte, hex bool) (rune, bool) {
 	default:
 		return 0, false
 	}
-}
-
-func isASCIIAlphanumeric(c byte) bool {
-	return isASCIIDigit(c) || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
 }
 
 // Text is the concatenation of the values of the text nodes of n, in tree
