@@ -49,12 +49,13 @@ func ExampleParseWithOptions() {
 
 func ExampleParseCueText() {
 	n := vtt.ParseCueText("<v.loud Roger>Hi</v> <ruby>漢<rt>kan</rt></ruby>")
-	fmt.Println(n.Children[0].Type, n.Children[0].Value, n.Children[0].Classes)
+	voice := n.FirstChild
+	fmt.Println(voice.Type, voice.Value, voice.Classes)
 	fmt.Println(n.Text())
 	fmt.Println(n.ChapterTitle())
 	fmt.Println(n.HTML())
 	// Output:
-	// Voice Roger [loud]
+	// Voice Roger loud
 	// Hi 漢kan
 	// Hi 漢
 	// <span class="loud" title="Roger">Hi</span> <ruby>漢<rt>kan</rt></ruby>
@@ -63,9 +64,9 @@ func ExampleParseCueText() {
 func ExampleNode_CueText() {
 	cue := vtt.NewCue(0, time.Second, "<v Roger>Hello <b>you</b></v>")
 	root := cue.Nodes()
-	voice := root.Children[0]
-	voice.Classes = append(voice.Classes, "loud")
-	voice.Children[1].Children[0].Value = "you & me"
+	voice := root.FirstChild
+	voice.Classes = "loud"
+	voice.FirstChild.NextSibling.FirstChild.Value = "you & me"
 
 	cue.Text = root.CueText()
 	fmt.Println(cue.Text)

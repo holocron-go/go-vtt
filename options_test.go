@@ -121,7 +121,7 @@ func TestParseWithOptions_MaxNestingDepth(t *testing.T) {
 // depth is how deep the nodes under n nest.
 func depth(n *vtt.Node) int {
 	d := 0
-	for _, child := range n.Children {
+	for child := range n.Children() {
 		if child.Type == vtt.TextNode || child.Type == vtt.TimestampNode {
 			continue
 		}

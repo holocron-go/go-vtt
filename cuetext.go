@@ -2,72 +2,9 @@ package vtt
 
 import (
 	"html"
-	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
-
-// NodeType is the kind of a WebVTT node object.
-//
-// refs: https://w3c.github.io/webvtt/#webvtt-node-object
-type NodeType uint8
-
-// The kinds of node: RootNode is the list of nodes the cue text parsing rules
-// return, TextNode and TimestampNode are leaves, and the others are internal
-// nodes of the tags of cue text.
-const (
-	RootNode      NodeType = iota // the list of nodes, the root
-	ClassNode                     // <c>
-	ItalicNode                    // <i>
-	BoldNode                      // <b>
-	UnderlineNode                 // <u>
-	RubyNode                      // <ruby>
-	RubyTextNode                  // <rt>
-	VoiceNode                     // <v>
-	LanguageNode                  // <lang>
-	TextNode                      // text
-	TimestampNode                 // <hh:mm:ss.ttt>
-)
-
-var nodeTypeNames = [...]string{
-	RootNode: "Root", ClassNode: "Class", ItalicNode: "Italic", BoldNode: "Bold",
-	UnderlineNode: "Underline", RubyNode: "Ruby", RubyTextNode: "RubyText", VoiceNode: "Voice",
-	LanguageNode: "Language", TextNode: "Text", TimestampNode: "Timestamp",
-}
-
-func (t NodeType) String() string {
-	if int(t) < len(nodeTypeNames) {
-		return nodeTypeNames[t]
-	}
-
-	return "NodeType(" + strconv.Itoa(int(t)) + ")"
-}
-
-/*
-Node is a WebVTT node object of a parsed cue text.
-
-Classes and Language are of the internal nodes: the applicable classes, and the
-applicable language, empty when there is none. Value is the text of a
-TextNode, and the voice name of a VoiceNode. Timestamp is the time of a
-TimestampNode.
-
-The nodes of a tree that ParseCueText returns are made in one block of memory,
-which is kept as long as any of them is, and the strings of the nodes may be
-parts of the parsed text. The Children of each node have no capacity past
-their length, so an append to them does not change the other nodes.
-
-refs: https://w3c.github.io/webvtt/#webvtt-node-object
-*/
-type Node struct {
-	Type      NodeType
-	Parent    *Node
-	Children  []*Node
-	Classes   []string
-	Language  string
-	Value     string
-	Timestamp time.Duration
-}
 
 // ParseCueText parses text by the WebVTT cue text parsing rules into the
 // root of its nodes.
@@ -77,16 +14,16 @@ func ParseCueText(text string) *Node {
 	return parseCueText(text, cueTextOptions{})
 }
 
-// ParseCueTextLanguage is ParseCueText with a fallback language, the
-// applicable language of the root and of the nodes out of a <lang>.
+// ParseCueTextLanguage is ParseCueText with a fallback language, the Value of
+// the root, which is the applicable language of the nodes out of a <lang>.
 func ParseCueTextLanguage(text, language string) *Node {
-	return parseCueText(text, cueTextOptions{language: &language})
+	return parseCueText(text, cueTextOptions{language: language})
 }
 
 // cueTextOptions are the options of parseCueText.
 type cueTextOptions struct {
-	// language is the fallback language, nil for none.
-	language *string
+	// language is the fallback language, empty for none.
+	language string
 }
 
 func parseCueText(text string, opts cueTextOptions) *Node {
@@ -94,31 +31,28 @@ func parseCueText(text string, opts cueTextOptions) *Node {
 		text = decodeUTF8(text)
 	}
 
-	// The nodes are made in one slice, of the most nodes the text can have,
-	// and linked by index while they are parsed: the Parent and the Children
-	// of each node are set at the end by buildTree.
+	// The nodes are made in one slice of the most nodes the text can have.
+	// Were the count short, append would move the slice, and the nodes made so
+	// far would stay where they are, linked, in the old one.
 	nodes := make([]Node, 1, maxCueTextNodes(text))
-	// linkBuf is the backing array of the links of a short text, so that they
-	// are not allocated.
-	var linkBuf [32]nodeLink
-	links := linkBuf[:1]
-	if cap(nodes) > len(linkBuf) {
-		links = make([]nodeLink, 1, cap(nodes))
-	}
-	add := func(parent int32, node Node) int32 {
+	result := &nodes[0]
+	result.Type, result.Value = RootNode, opts.language
+	// current is the node the next nodes are children of, and last its last
+	// child, nil when it has none.
+	current := result
+	var last *Node
+	add := func(node Node) *Node {
 		nodes = append(nodes, node)
-		links = append(links, nodeLink{parent: parent})
-		links[parent].children++
+		child := &nodes[len(nodes)-1]
+		child.Parent = current
+		if last == nil {
+			current.FirstChild = child
+		} else {
+			last.NextSibling = child
+		}
+		last = child
 
-		return int32(len(links) - 1) //nolint:gosec // the nodes are fewer than the bytes of a string.
-	}
-
-	nodes[0].Type = RootNode
-	current := int32(0)
-	var languages []string
-	if opts.language != nil {
-		nodes[0].Language = *opts.language
-		languages = append(languages, *opts.language)
+		return child
 	}
 
 	t := tokenizer{input: text}
@@ -126,73 +60,33 @@ func parseCueText(text string, opts cueTextOptions) *Node {
 		token := t.next()
 		switch token.kind {
 		case stringToken:
-			add(current, Node{Type: TextNode, Value: token.value})
+			add(Node{Type: TextNode, Value: token.value})
 		case startTagToken:
 			nodeType, ok := startTagNodes[token.value]
-			if !ok || (nodeType == RubyTextNode && nodes[current].Type != RubyNode) {
+			if !ok || (nodeType == RubyTextNode && current.Type != RubyNode) {
 				continue
 			}
-			node := Node{Type: nodeType, Classes: nonEmpty(token.classes)}
-			if nodeType == VoiceNode {
+			node := Node{Type: nodeType, Classes: nonEmptyClasses(token.classes)}
+			if nodeType == VoiceNode || nodeType == LanguageNode {
 				node.Value = token.annotation
 			}
-			if nodeType == LanguageNode {
-				languages = append(languages, token.annotation)
-			}
-			if len(languages) > 0 {
-				node.Language = languages[len(languages)-1]
-			}
-			current = add(current, node)
+			current, last = add(node), nil
 		case endTagToken:
 			nodeType, ok := startTagNodes[token.value]
-			currentType := nodes[current].Type
 			switch {
-			case ok && currentType == nodeType && nodeType != LanguageNode:
-				current = links[current].parent
-			case ok && currentType == nodeType:
-				current = links[current].parent
-				languages = languages[:len(languages)-1]
-			case nodeType == RubyNode && currentType == RubyTextNode:
-				current = links[links[current].parent].parent
+			case ok && current.Type == nodeType:
+				current, last = current.Parent, current
+			case nodeType == RubyNode && current.Type == RubyTextNode:
+				current, last = current.Parent.Parent, current.Parent
 			}
 		case timestampToken:
 			if d, pos, ok := collectTimestamp(token.value, 0); ok && pos == len(token.value) {
-				add(current, Node{Type: TimestampNode, Timestamp: d})
+				add(Node{Type: TimestampNode, Timestamp: d})
 			}
 		}
 	}
 
-	return buildTree(nodes, links)
-}
-
-// nodeLink is the parent of a node, by its index, and the number of its
-// children.
-type nodeLink struct {
-	parent, children int32
-}
-
-// buildTree sets the Parent and the Children of nodes by their links, and
-// returns the root, the first node. The Children of all the nodes are parts of
-// one slice, each of no capacity past its length so that an append to it does
-// not overwrite the others.
-func buildTree(nodes []Node, links []nodeLink) *Node {
-	if len(nodes) > 1 {
-		children := make([]*Node, len(nodes)-1)
-		offset := 0
-		for i := range nodes {
-			if n := int(links[i].children); n > 0 {
-				nodes[i].Children = children[offset : offset : offset+n]
-				offset += n
-			}
-		}
-		for i := 1; i < len(nodes); i++ {
-			parent := &nodes[links[i].parent]
-			nodes[i].Parent = parent
-			parent.Children = append(parent.Children, &nodes[i])
-		}
-	}
-
-	return &nodes[0]
+	return result
 }
 
 /*
@@ -229,20 +123,14 @@ func maxCueTextNodes(text string) int {
 	return n
 }
 
-// nonEmpty is classes without the empty ones, in place, and nil when none is
-// left.
-func nonEmpty(classes []string) []string {
-	result := classes[:0]
-	for _, class := range classes {
-		if class != "" {
-			result = append(result, class)
-		}
-	}
-	if len(result) == 0 {
-		return nil
+// nonEmptyClasses is classes, each after a "." but the first, without the
+// empty ones. It is classes itself, not copied, when none is empty.
+func nonEmptyClasses(classes string) string {
+	if classes == "" || (classes[0] != '.' && classes[len(classes)-1] != '.' && !strings.Contains(classes, "..")) {
+		return classes
 	}
 
-	return result
+	return strings.Join((&Node{Classes: classes}).ClassList(), ".")
 }
 
 // startTagNodes are the nodes of the tags, by their name.
@@ -266,7 +154,7 @@ const (
 type token struct {
 	kind       tokenKind
 	value      string
-	classes    []string
+	classes    string
 	annotation string
 }
 
@@ -296,7 +184,8 @@ func (t *tokenizer) next() token {
 	state := dataState
 	result := textBuffer{input: t.input}
 	buffer := textBuffer{input: t.input}
-	var classes []string
+	// classes are the classes of a start tag, as nonEmptyClasses takes them.
+	var classes string
 
 	for ; ; t.pos++ {
 		if t.pos >= len(t.input) {
@@ -354,17 +243,14 @@ func (t *tokenizer) next() token {
 		case startTagClassState:
 			switch c {
 			case '\t', '\f', ' ':
-				classes = append(classes, buffer.String())
+				classes = buffer.String()
 				buffer.reset()
 				state = startTagAnnotationState
 			case '\n':
-				classes = append(classes, buffer.String())
+				classes = buffer.String()
 				buffer.reset()
 				buffer.add(t.pos)
 				state = startTagAnnotationState
-			case '.':
-				classes = append(classes, buffer.String())
-				buffer.reset()
 			case '>':
 				t.pos++
 				return emit(state, &result, classes, &buffer)
@@ -454,12 +340,12 @@ func (b *textBuffer) reset() {
 
 // emit is the token the tokenizer gives in state, at a ">" or at the end of
 // the input, of the result, the classes and the buffer collected so far.
-func emit(state tokenizerState, result *textBuffer, classes []string, buffer *textBuffer) token {
+func emit(state tokenizerState, result *textBuffer, classes string, buffer *textBuffer) token {
 	switch state {
 	case tagState, startTagState:
 		return token{kind: startTagToken, value: result.String()}
 	case startTagClassState:
-		return token{kind: startTagToken, value: result.String(), classes: append(classes, buffer.String())}
+		return token{kind: startTagToken, value: result.String(), classes: buffer.String()}
 	case startTagAnnotationState:
 		return startTag(result.String(), classes, buffer.String())
 	case endTagState:
@@ -473,7 +359,7 @@ func emit(state tokenizerState, result *textBuffer, classes []string, buffer *te
 
 // startTag is a start tag of an annotation, its ASCII whitespace stripped and
 // collapsed into a space.
-func startTag(name string, classes []string, annotation string) token {
+func startTag(name, classes, annotation string) token {
 	return token{
 		kind:       startTagToken,
 		value:      name,
@@ -601,45 +487,5 @@ func digitValue(c byte, hex bool) (rune, bool) {
 		return rune(c-'A') + 10, true
 	default:
 		return 0, false
-	}
-}
-
-// Text is the concatenation of the values of the text nodes of n, in tree
-// order, n itself if it is one.
-func (n *Node) Text() string {
-	var sb strings.Builder
-	n.writeText(&sb, false)
-
-	return sb.String()
-}
-
-// ChapterTitle is Text without the text of ruby text nodes, as the WebVTT
-// rules for extracting the chapter title give.
-//
-// refs: https://w3c.github.io/webvtt/#webvtt-rules-for-extracting-the-chapter-title
-func (n *Node) ChapterTitle() string {
-	var sb strings.Builder
-	n.writeText(&sb, true)
-
-	return sb.String()
-}
-
-// writeText walks n in tree order with a stack of its own rather than by
-// recursion, as the depth of a tree is of the input and unbounded, and an
-// overflow of the goroutine stack cannot be recovered.
-func (n *Node) writeText(sb *strings.Builder, skipRubyText bool) {
-	stack := []*Node{n}
-	for len(stack) > 0 {
-		node := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		switch {
-		case node.Type == TextNode:
-			sb.WriteString(node.Value)
-		case skipRubyText && node.Type == RubyTextNode:
-		default:
-			for i := len(node.Children) - 1; i >= 0; i-- {
-				stack = append(stack, node.Children[i])
-			}
-		}
 	}
 }

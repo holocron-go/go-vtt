@@ -56,7 +56,7 @@ func TestCollapseASCIIWhitespace(t *testing.T) {
 // countNodes is the number of the nodes of the tree of root.
 func countNodes(root *Node) int {
 	n := 1
-	for _, child := range root.Children {
+	for child := range root.Children() {
 		n += countNodes(child)
 	}
 
