@@ -149,7 +149,9 @@ type Cue struct {
 	PauseOnExit bool
 
 	// Region is the region of the cue, or nil. The parser sets it to a region
-	// of File.Regions.
+	// of File.Regions. The writer resolves it by its identifier: a copy of
+	// the region of File.Regions of the same settings does, and the
+	// identifier alone is written. See File.Validate.
 	Region *Region
 
 	Vertical      WritingDirection

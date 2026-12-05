@@ -95,11 +95,16 @@ func TestEncoder(t *testing.T) {
 	assert.EqualError(t, err, "cue 1: vtt: invalid value: text has a blank line")
 	other := vtt.NewRegion()
 	other.ID = "r"
+	other.Lines = 1
 	notInHeader := vtt.NewCue(0, time.Second, "")
 	notInHeader.Region = other
 	err = e.WriteCue(notInHeader)
 	require.ErrorIs(t, err, vtt.ErrInvalid)
-	assert.EqualError(t, err, "cue 1: vtt: invalid value: the region is not the last region of its id in the file")
+	assert.EqualError(t, err,
+		`cue 1: vtt: invalid value: region "r" is not of the settings of the last region of its id in the file`)
+	other.ID = "s"
+	err = e.WriteCue(notInHeader)
+	assert.EqualError(t, err, `cue 1: vtt: invalid value: region "s" is not in the file`)
 	assert.Equal(t, 2, w.writes)
 
 	require.NoError(t, e.WriteCue(vtt.NewCue(2*time.Second, 3*time.Second, "last")))

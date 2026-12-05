@@ -17,8 +17,14 @@ wraps ErrInvalid for:
   - an empty style sheet, or a blank line or "-->" in a style sheet,
   - a region that is not valid, by Region.Validate,
   - a cue that is not valid, by Cue.Validate,
-  - a region of a cue that is not the last region of its identifier in
+  - a region of a cue whose identifier is of no region of f.Regions, or
+    whose settings are not those of the last region of its identifier in
     f.Regions, as the parser refers a cue to that one.
+
+The region of a cue is resolved by its identifier: it need not be the same
+pointer as the region of f.Regions, so a copy of the region does. The
+writer writes the identifier alone, and the parser refers the cue to the
+region of f.Regions.
 
 The error tells the first value found not valid, as "region 1: ..." or
 "cue 2: ...".
@@ -68,9 +74,26 @@ func validateCueIn(i int, cue *Cue, regions map[string]*Region) error {
 	if err := cue.Validate(); err != nil {
 		return fmt.Errorf("cue %d: %w", i, err)
 	}
-	if cue.Region != nil && regions[cue.Region.ID] != cue.Region {
-		return fmt.Errorf("cue %d: %w", i,
-			invalid("the region is not the last region of its id in the file"))
+	if err := checkCueRegion(cue.Region, regions); err != nil {
+		return fmt.Errorf("cue %d: %w", i, err)
+	}
+
+	return nil
+}
+
+// checkCueRegion checks r, the region of a cue valid by Cue.Validate, is nil
+// or of the settings of the region of its identifier in regions, by
+// lastRegions.
+func checkCueRegion(r *Region, regions map[string]*Region) error {
+	if r == nil {
+		return nil
+	}
+	last, ok := regions[r.ID]
+	if !ok {
+		return invalid("region %q is not in the file", r.ID)
+	}
+	if last != r && *last != *r {
+		return invalid("region %q is not of the settings of the last region of its id in the file", r.ID)
 	}
 
 	return nil
