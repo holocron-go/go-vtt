@@ -7,11 +7,12 @@ import (
 	"strings"
 )
 
-// collectTimingsAndSettings collects the timings and settings of line into
-// cue, a cue region looked up in regions, false if line has no timings.
+// collectTimingsAndSettings collects the timings and settings of line, the
+// line lineNo of the file, into cue, a cue region looked up in regions, false
+// if line has no timings. The settings passed over are reported to diag.
 //
 // refs: https://w3c.github.io/webvtt/#collect-webvtt-cue-timings-and-settings
-func collectTimingsAndSettings(line string, regions map[string]*Region, cue *Cue) bool {
+func collectTimingsAndSettings(line string, regions map[string]*Region, cue *Cue, diag diagnoseFunc, lineNo int) bool {
 	pos := skipWhitespace(line, 0)
 	start, pos, ok := collectTimestamp(line, pos)
 	if !ok {
@@ -30,7 +31,7 @@ func collectTimingsAndSettings(line string, regions map[string]*Region, cue *Cue
 	}
 
 	cue.Start, cue.End = start, end
-	parseCueSettings(line[pos:], regions, cue)
+	parseCueSettings(line[pos:], regions, cue, diag, lineNo)
 
 	return true
 }
@@ -50,44 +51,76 @@ func settingNameValue(setting string) (string, string, bool) {
 	return name, value, ok && name != "" && value != ""
 }
 
-// parseCueSettings parses the settings of input into cue, a cue region
-// looked up in regions, the last region of each identifier.
+// parseCueSettings parses the settings of input, of the line lineNo of the
+// file, into cue, a cue region looked up in regions, the last region of each
+// identifier. The settings passed over, and a region dropped, are reported to
+// diag.
 //
 // refs: https://w3c.github.io/webvtt/#parse-the-webvtt-cue-settings
-func parseCueSettings(input string, regions map[string]*Region, cue *Cue) {
+func parseCueSettings(input string, regions map[string]*Region, cue *Cue, diag diagnoseFunc, lineNo int) {
 	for _, setting := range splitOnASCIIWhitespace(input) {
 		name, value, ok := settingNameValue(setting)
 		if !ok {
+			diag.report(lineNo, "the cue setting %q is not name:value, so it is ignored", setting)
 			continue
 		}
 
+		region := cue.Region
+		valid := true
 		switch name {
 		case "region":
 			cue.Region = regions[value]
+			valid = cue.Region != nil
 		case "vertical":
 			switch WritingDirection(value) {
 			case VerticalGrowingLeft, VerticalGrowingRight:
 				cue.Vertical = WritingDirection(value)
+			default:
+				valid = false
 			}
 			if cue.Vertical != Horizontal {
 				cue.Region = nil
 			}
 		case "line":
-			parseLineSetting(value, cue)
+			valid = parseLineSetting(value, cue)
 		case "position":
-			parsePositionSetting(value, cue)
+			valid = parsePositionSetting(value, cue)
 		case "size":
-			if size, ok := parsePercentage(value); ok {
+			var size float64
+			if size, valid = parsePercentage(value); valid {
 				cue.Size = size
 				if size != 100 {
 					cue.Region = nil
 				}
 			}
 		case "align":
-			if Align(value).Valid() {
+			valid = Align(value).Valid()
+			if valid {
 				cue.Align = Align(value)
 			}
+		default:
+			diag.report(lineNo, "the cue setting %q is not of WebVTT, so it is ignored", setting)
+			continue
 		}
+
+		if diag != nil {
+			diagnoseCueSetting(diag, lineNo, setting, name, valid, region, cue.Region)
+		}
+	}
+}
+
+// diagnoseCueSetting reports setting, of name, of the line lineNo, if it is not
+// valid, or if it drops the region before it of the cue: before is the region
+// of the cue before setting, and after the one after it.
+func diagnoseCueSetting(diag diagnoseFunc, lineNo int, setting, name string, valid bool, before, after *Region) {
+	switch {
+	case !valid && name == "region":
+		diag(lineNo, "the cue setting %q is of no region before it, so the cue has no region", setting)
+	case !valid:
+		diag(lineNo, "the value of the cue setting %q is not valid, so it is ignored", setting)
+	}
+	if name != "region" && before != nil && after == nil {
+		diag(lineNo, "the cue setting %q drops the region of the cue, as a cue that is vertical, of a line or of a size other than 100%% has no region", setting)
 	}
 }
 
@@ -104,10 +137,12 @@ func lastRegions(regions []*Region) map[string]*Region {
 	return m
 }
 
-func parseLineSetting(value string, cue *Cue) {
+// parseLineSetting parses the value of a line setting into cue, false if it
+// is not valid.
+func parseLineSetting(value string, cue *Cue) bool {
 	linePos, lineAlign, hasAlign := strings.Cut(value, ",")
 	if !strings.ContainsAny(linePos, "0123456789") {
-		return
+		return false
 	}
 
 	percent := strings.HasSuffix(linePos, "%")
@@ -115,20 +150,20 @@ func parseLineSetting(value string, cue *Cue) {
 	if percent {
 		n, ok := parsePercentage(linePos)
 		if !ok {
-			return
+			return false
 		}
 		number = n
 	} else {
 		n, ok := parseLineNumber(linePos)
 		if !ok {
-			return
+			return false
 		}
 		number = n
 	}
 
 	if hasAlign {
 		if !LineAlign(lineAlign).Valid() {
-			return
+			return false
 		}
 		cue.LineAlign = LineAlign(lineAlign)
 	}
@@ -136,6 +171,8 @@ func parseLineSetting(value string, cue *Cue) {
 	cue.LineAuto, cue.Line = false, number
 	cue.SnapToLines = !percent
 	cue.Region = nil
+
+	return true
 }
 
 // parseLineNumber is the number of a line setting not a percentage: an
@@ -156,58 +193,110 @@ func parseLineNumber(s string) (float64, bool) {
 	return parseFloat(s)
 }
 
-func parsePositionSetting(value string, cue *Cue) {
+// parsePositionSetting parses the value of a position setting into cue, false
+// if it is not valid.
+func parsePositionSetting(value string, cue *Cue) bool {
 	colPos, colAlign, hasAlign := strings.Cut(value, ",")
 	number, ok := parsePercentage(colPos)
 	if !ok {
-		return
+		return false
 	}
 
 	if hasAlign {
 		if colAlign == string(PositionAlignAuto) || !PositionAlign(colAlign).Valid() {
-			return
+			return false
 		}
 		cue.PositionAlign = PositionAlign(colAlign)
 	}
 
 	cue.PositionAuto, cue.Position = false, number
+
+	return true
 }
 
-// collectRegionSettings parses the settings of input into region.
+// collectRegionSettings parses the settings of input, lines of the file from
+// the line lineNo, into region. The settings passed over are reported to diag.
 //
 // refs: https://w3c.github.io/webvtt/#collect-webvtt-region-settings
-func collectRegionSettings(input string, region *Region) {
-	for _, setting := range splitOnASCIIWhitespace(input) {
-		name, value, ok := settingNameValue(setting)
-		if !ok {
-			continue
+func collectRegionSettings(input string, region *Region, diag diagnoseFunc, lineNo int) {
+	if diag == nil {
+		for _, setting := range splitOnASCIIWhitespace(input) {
+			collectRegionSetting(setting, region)
 		}
-
-		switch name {
-		case "id":
-			region.ID = value
-		case "width":
-			if width, ok := parsePercentage(value); ok {
-				region.Width = width
-			}
-		case "lines":
-			if lines, ok := parseDigits(value); ok {
-				region.Lines = lines
-			}
-		case "regionanchor":
-			if x, y, ok := parsePercentagePair(value); ok {
-				region.RegionAnchorX, region.RegionAnchorY = x, y
-			}
-		case "viewportanchor":
-			if x, y, ok := parsePercentagePair(value); ok {
-				region.ViewportAnchorX, region.ViewportAnchorY = x, y
-			}
-		case "scroll":
-			if value == string(ScrollUp) {
-				region.Scroll = ScrollUp
-			}
-		}
+		return
 	}
+
+	// the lines are apart by a line feed, which is ASCII whitespace, so
+	// splitting them line by line splits input as a whole.
+	for line := range strings.SplitSeq(input, "\n") {
+		for _, setting := range splitOnASCIIWhitespace(line) {
+			switch collectRegionSetting(setting, region) {
+			case settingNotNameValue:
+				diag(lineNo, "the region setting %q is not name:value, so it is ignored", setting)
+			case settingUnknown:
+				diag(lineNo, "the region setting %q is not of WebVTT, so it is ignored", setting)
+			case settingNotValid:
+				diag(lineNo, "the value of the region setting %q is not valid, so it is ignored", setting)
+			}
+		}
+		lineNo++
+	}
+}
+
+// settingResult is what is made of a setting.
+type settingResult int
+
+const (
+	settingCollected settingResult = iota
+	settingNotNameValue
+	settingUnknown
+	settingNotValid
+)
+
+// collectRegionSetting parses setting into region.
+func collectRegionSetting(setting string, region *Region) settingResult {
+	name, value, ok := settingNameValue(setting)
+	if !ok {
+		return settingNotNameValue
+	}
+
+	switch name {
+	case "id":
+		region.ID = value
+	case "width":
+		width, ok := parsePercentage(value)
+		if !ok {
+			return settingNotValid
+		}
+		region.Width = width
+	case "lines":
+		lines, ok := parseDigits(value)
+		if !ok {
+			return settingNotValid
+		}
+		region.Lines = lines
+	case "regionanchor":
+		x, y, ok := parsePercentagePair(value)
+		if !ok {
+			return settingNotValid
+		}
+		region.RegionAnchorX, region.RegionAnchorY = x, y
+	case "viewportanchor":
+		x, y, ok := parsePercentagePair(value)
+		if !ok {
+			return settingNotValid
+		}
+		region.ViewportAnchorX, region.ViewportAnchorY = x, y
+	case "scroll":
+		if value != string(ScrollUp) {
+			return settingNotValid
+		}
+		region.Scroll = ScrollUp
+	default:
+		return settingUnknown
+	}
+
+	return settingCollected
 }
 
 // parseDigits is the integer of s of ASCII digits only. A number too large

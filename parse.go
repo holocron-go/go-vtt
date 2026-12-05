@@ -3,6 +3,7 @@ package vtt
 import (
 	"io"
 	"strings"
+	"time"
 )
 
 // Parse reads a WebVTT file from r. It fails with ErrInvalidSignature for a
@@ -125,7 +126,11 @@ type parser struct {
 	// unread is a line given back by unreadLine, which readLine reads again.
 	unread    string
 	hasUnread bool
-	seenCue   bool
+	// line is the number of the line last read, from 1.
+	line    int
+	seenCue bool
+	// lastStart is the start time of the last cue, if seenCue.
+	lastStart time.Duration
 	// file is the header of the file: all but its cues.
 	file File
 	// regions maps the identifier of each region of file to the last region
@@ -146,6 +151,7 @@ const signature = "WEBVTT"
 func (p *parser) readLine() (string, bool) {
 	if p.hasUnread {
 		p.hasUnread = false
+		p.line++
 		return p.unread, true
 	}
 	line, err := p.lines.next()
@@ -155,13 +161,16 @@ func (p *parser) readLine() (string, bool) {
 		}
 		return "", false
 	}
+	p.line++
 
 	return line, true
 }
 
-// unreadLine gives line back to be read again by readLine.
+// unreadLine gives line, the line last read, back to be read again by
+// readLine.
 func (p *parser) unreadLine(line string) {
 	p.unread, p.hasUnread = line, true
+	p.line--
 }
 
 // parseHeader runs the parser algorithm up to the first cue, which it leaves
@@ -247,8 +256,10 @@ func (p *parser) skipBlankLines() bool {
 
 // block is the state of collectBlock: the block collected so far.
 type block struct {
-	inHeader   bool
-	lineCount  int
+	inHeader  bool
+	lineCount int
+	// startLine is the number of the first line of the block.
+	startLine  int
 	buffer     strings.Builder
 	seenArrow  bool
 	cue        *Cue
@@ -277,6 +288,9 @@ func (p *parser) collectBlock(inHeader bool) *Cue {
 // again.
 func (p *parser) collectBlockLine(b *block, line string) bool {
 	b.lineCount++
+	if b.lineCount == 1 {
+		b.startLine = p.line
+	}
 
 	switch {
 	case strings.Contains(line, "-->"):
@@ -289,11 +303,17 @@ func (p *parser) collectBlockLine(b *block, line string) bool {
 		b.seenArrow = true
 		b.cue = NewCue(0, 0, "")
 		b.cue.ID = b.buffer.String()
-		if collectTimingsAndSettings(line, p.regions, b.cue) {
+		diag := p.diagnoser()
+		if collectTimingsAndSettings(line, p.regions, b.cue, diag, p.line) {
+			if diag != nil {
+				diagnoseCueTimes(diag, p.line, b.cue, p.lastStart, p.seenCue)
+			}
 			b.buffer.Reset()
 			p.seenCue = true
+			p.lastStart = b.cue.Start
 		} else {
 			b.cue = nil
+			diag.report(p.line, "the cue timings are not valid, so the block is ignored")
 		}
 	case line == "":
 		return false
@@ -326,15 +346,59 @@ func (p *parser) finishBlock(b *block) *Cue {
 	case b.stylesheet:
 		p.file.StyleSheets = append(p.file.StyleSheets, b.buffer.String())
 	case b.region != nil:
-		collectRegionSettings(b.buffer.String(), b.region)
-		p.file.Regions = append(p.file.Regions, b.region)
-		if p.regions == nil {
-			p.regions = make(map[string]*Region)
-		}
-		p.regions[b.region.ID] = b.region
+		collectRegionSettings(b.buffer.String(), b.region, p.diagnoser(), b.startLine+1)
+		p.addRegion(b.region, b.startLine)
+	case p.diagnosing():
+		p.diagnoseIgnoredBlock(b)
 	}
 
 	return nil
+}
+
+// addRegion adds region, of the block of startLine, to the file.
+func (p *parser) addRegion(region *Region, startLine int) {
+	if p.diagnosing() {
+		if region.ID == "" {
+			p.diagnose(startLine, "the region has no id, so no cue can refer to it")
+		} else if _, ok := p.regions[region.ID]; ok {
+			p.diagnose(startLine, "the region id %q is of a region before it too; cues refer to this one", region.ID)
+		}
+	}
+
+	p.file.Regions = append(p.file.Regions, region)
+	if p.regions == nil {
+		p.regions = make(map[string]*Region)
+	}
+	p.regions[region.ID] = region
+}
+
+// diagnoseIgnoredBlock reports b, a block that is not a cue, a style sheet or
+// a region, unless it is a comment or a block of cue timings not valid, which
+// collectBlockLine reports.
+func (p *parser) diagnoseIgnoredBlock(b *block) {
+	if b.seenArrow || b.buffer.Len() == 0 {
+		return
+	}
+	first, _, _ := strings.Cut(b.buffer.String(), "\n")
+	switch {
+	case b.inHeader:
+		p.diagnose(b.startLine, "the text after the signature line, up to a blank line, is ignored")
+	case isComment(first):
+		return
+	case p.seenCue && isBlockHeader(first, "STYLE"):
+		p.diagnose(b.startLine, "a STYLE block after a cue is ignored")
+	case p.seenCue && isBlockHeader(first, "REGION"):
+		p.diagnose(b.startLine, "a REGION block after a cue is ignored")
+	default:
+		p.diagnose(b.startLine, "the block is not a cue, a style sheet, a region or a comment, so it is ignored")
+	}
+}
+
+// isComment reports whether line, the first line of a block, is of a NOTE
+// block: "NOTE", then a space, a tab or nothing.
+func isComment(line string) bool {
+	rest, ok := strings.CutPrefix(line, "NOTE")
+	return ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t')
 }
 
 // isBlockHeader reports whether buffer starts with name, the rest of it ASCII

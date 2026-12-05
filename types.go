@@ -14,7 +14,9 @@ var (
 	ErrInvalidTimestamp = errors.New("vtt: invalid timestamp")
 
 	// ErrInvalid is wrapped by the errors of Validate and of the writer for a
-	// value that WebVTT cannot hold or that would not be read back as it is.
+	// value that WebVTT cannot hold or that would not be read back as it is,
+	// of ValidateStrict for a value that is not valid WebVTT, and by the
+	// Diagnostic of a parse with ParseOptions.Strict.
 	ErrInvalid = errors.New("vtt: invalid value")
 )
 

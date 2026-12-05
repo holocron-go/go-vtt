@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -279,4 +280,56 @@ func checkPercentage(name string, n float64) error {
 	}
 
 	return nil
+}
+
+/*
+ValidateStrict is Validate, and also checks what a valid WebVTT file has, which
+the parser does not need: each cue ends after it starts, and starts no earlier
+than the cue before it. The times are compared as they are written, to the
+millisecond. The error wraps ErrInvalid.
+
+The writer does not check these, so that a file parsed is written back as it
+is; call ValidateStrict before writing to write a valid WebVTT file only.
+*/
+func (f *File) ValidateStrict() error {
+	if err := f.Validate(); err != nil {
+		return err
+	}
+
+	for i, cue := range f.Cues {
+		if err := cue.checkTimes(); err != nil {
+			return fmt.Errorf("cue %d: %w", i, err)
+		}
+		if i > 0 && writtenTime(cue.Start) < writtenTime(f.Cues[i-1].Start) {
+			return fmt.Errorf("cue %d: %w", i, invalid("start %s is before the start %s of the cue before it",
+				FormatTimestamp(cue.Start), FormatTimestamp(f.Cues[i-1].Start)))
+		}
+	}
+
+	return nil
+}
+
+// ValidateStrict is Validate, and also checks c ends after it starts, as a
+// valid WebVTT file has it, the times compared to the millisecond as they are
+// written. See File.ValidateStrict.
+func (c *Cue) ValidateStrict() error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+
+	return c.checkTimes()
+}
+
+// checkTimes checks c ends after it starts, to the millisecond.
+func (c *Cue) checkTimes() error {
+	if writtenTime(c.End) <= writtenTime(c.Start) {
+		return invalid("end %s is not after start %s", FormatTimestamp(c.End), FormatTimestamp(c.Start))
+	}
+
+	return nil
+}
+
+// writtenTime is d as it is written: to the millisecond.
+func writtenTime(d time.Duration) time.Duration {
+	return d.Truncate(time.Millisecond)
 }

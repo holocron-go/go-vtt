@@ -47,6 +47,31 @@ func ExampleParseWithOptions() {
 	// true
 }
 
+func ExampleParseOptions_warn() {
+	input := `WEBVTT
+
+00:01.000 --> 00:02.000 align:middle
+Hello
+
+00:03.000 -> 00:04.000
+world
+`
+	f, err := vtt.ParseWithOptions(strings.NewReader(input), vtt.ParseOptions{
+		Warn: func(d vtt.Diagnostic) { fmt.Println(d.Line, d.Message) },
+	})
+	fmt.Println(len(f.Cues), err)
+
+	_, err = vtt.ParseWithOptions(strings.NewReader(input), vtt.ParseOptions{Strict: true})
+	fmt.Println(errors.Is(err, vtt.ErrInvalid))
+	fmt.Println(err)
+	// Output:
+	// 3 the value of the cue setting "align:middle" is not valid, so it is ignored
+	// 6 the block is not a cue, a style sheet, a region or a comment, so it is ignored
+	// 1 <nil>
+	// true
+	// vtt: line 3: the value of the cue setting "align:middle" is not valid, so it is ignored
+}
+
 func ExampleParseCueText() {
 	n := vtt.ParseCueText("<v.loud Roger>Hi</v> <ruby>漢<rt>kan</rt></ruby>")
 	voice := n.FirstChild
@@ -99,6 +124,19 @@ func ExampleFile_Validate() {
 	// Output:
 	// true
 	// cue 0: vtt: invalid value: text has a blank line
+}
+
+func ExampleFile_ValidateStrict() {
+	f := &vtt.File{Cues: []*vtt.Cue{
+		vtt.NewCue(2*time.Second, 3*time.Second, "Hello"),
+		vtt.NewCue(time.Second, 2*time.Second, "world"),
+	}}
+
+	fmt.Println(f.Validate())
+	fmt.Println(f.ValidateStrict())
+	// Output:
+	// <nil>
+	// cue 1: vtt: invalid value: start 00:00:01.000 is before the start 00:00:02.000 of the cue before it
 }
 
 func ExampleDecoder() {
