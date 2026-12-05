@@ -91,6 +91,43 @@ func FuzzRoundTrip(f *testing.F) {
 	})
 }
 
+// FuzzWriteOptions checks a parsed file written with any WriteOptions is
+// parsed back to the file written with none, and an encoder writes it alike.
+func FuzzWriteOptions(f *testing.F) {
+	for _, s := range fileSeeds {
+		f.Add(s, false, false, false, uint8(0))
+		f.Add(s, true, true, true, uint8(2))
+	}
+
+	f.Fuzz(func(t *testing.T, s string, crlf, explicitDefaults, omitZeroHours bool, blankLines uint8) {
+		file, err := vtt.ParseString(s)
+		if err != nil {
+			return
+		}
+		opts := vtt.WriteOptions{
+			CRLF:             crlf,
+			ExplicitDefaults: explicitDefaults,
+			OmitZeroHours:    omitZeroHours,
+			BlankLines:       int(blankLines % 4),
+		}
+		want, wantErr := file.MarshalText()
+		b, err := file.MarshalTextWithOptions(opts)
+		require.Equal(t, wantErr, err)
+		if wantErr != nil {
+			return
+		}
+		got, err := vtt.ParseBytes(b)
+		require.NoError(t, err, "written:\n%q", b)
+		again, err := got.MarshalText()
+		require.NoError(t, err)
+		assert.Equal(t, string(want), string(again), "written:\n%q", b)
+
+		encoded, err := encodeWithOptions(file, opts)
+		require.NoError(t, err)
+		assert.Equal(t, string(b), string(encoded))
+	})
+}
+
 // FuzzParseOptionsWarn checks Warn does not change what is parsed, and Strict
 // fails with the first diagnostic, the decoder alike.
 func FuzzParseOptionsWarn(f *testing.F) {

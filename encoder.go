@@ -34,11 +34,18 @@ type Encoder struct {
 	regions       map[string]*Region
 	cues          int
 	err           error
+	opts          WriteOptions
 }
 
 // NewEncoder is an encoder that writes to w. See Encoder.
 func NewEncoder(w io.Writer) *Encoder {
 	return &Encoder{w: w}
+}
+
+// NewEncoderWithOptions is an encoder that writes to w as opts tell, which is
+// what File.WriteToWithOptions writes with opts. See Encoder and WriteOptions.
+func NewEncoderWithOptions(w io.Writer, opts WriteOptions) *Encoder {
+	return &Encoder{w: w, opts: opts}
 }
 
 /*
@@ -64,7 +71,7 @@ func (e *Encoder) WriteHeader(f *File) error {
 	}
 
 	e.buf.Reset()
-	f.writeHeader(&e.buf)
+	e.opts.writeHeader(&e.buf, f)
 	e.headerWritten = true
 	e.regions = lastRegions(f.Regions)
 
@@ -91,7 +98,7 @@ func (e *Encoder) WriteCue(c *Cue) error {
 	}
 
 	e.buf.Reset()
-	writeCue(&e.buf, c)
+	e.opts.writeCue(&e.buf, c)
 	e.cues++
 
 	return e.flush()

@@ -184,3 +184,125 @@ func TestFile_MarshalText_NotWritten(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "WEBVTT\n\n00:00:00.001 --> 00:00:00.002\nx\n", string(b))
 }
+
+func TestFile_MarshalTextWithOptions(t *testing.T) {
+	zero, err := sampleFile().MarshalTextWithOptions(vtt.WriteOptions{})
+	require.NoError(t, err)
+	want, err := sampleFile().MarshalText()
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(zero))
+
+	negative, err := sampleFile().MarshalTextWithOptions(vtt.WriteOptions{BlankLines: -1})
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(negative))
+
+	cases := map[string]struct {
+		opts vtt.WriteOptions
+		want string
+	}{
+		"CRLF": {
+			opts: vtt.WriteOptions{CRLF: true},
+			want: "WEBVTT - a title\r\n" +
+				"\r\nSTYLE\r\n::cue { color: red }\r\n::cue(b) {}\r\n" +
+				"\r\nREGION\r\nid:r1 width:40.5% lines:2 regionanchor:10%,90% viewportanchor:0%,100% scroll:up\r\n" +
+				"\r\nREGION\r\nwidth:100% lines:3 regionanchor:0%,100% viewportanchor:0%,100%\r\n" +
+				"\r\nintro\r\n00:00:00.500 --> 00:00:02.000 region:r1 position:25%,line-left align:start\r\n<v Roger>Hello</v>\r\nworld\r\n" +
+				"\r\n01:00:00.000 --> 01:00:01.250 vertical:lr line:-2,end size:0.125%\r\nplaced\r\n" +
+				"\r\nNOTE\r\n100:00:00.000 --> 100:00:00.001 line:12.5% position:0% align:right\r\n" +
+				"\r\n00:00:00.000 --> 00:00:00.000\r\na\r\n<b>b</b>\r\n",
+		},
+		"BlankLines": {
+			opts: vtt.WriteOptions{BlankLines: 2},
+			want: "WEBVTT - a title\n" +
+				"\n\nSTYLE\n::cue { color: red }\n::cue(b) {}\n" +
+				"\n\nREGION\nid:r1 width:40.5% lines:2 regionanchor:10%,90% viewportanchor:0%,100% scroll:up\n" +
+				"\n\nREGION\nwidth:100% lines:3 regionanchor:0%,100% viewportanchor:0%,100%\n" +
+				"\n\nintro\n00:00:00.500 --> 00:00:02.000 region:r1 position:25%,line-left align:start\n<v Roger>Hello</v>\nworld\n" +
+				"\n\n01:00:00.000 --> 01:00:01.250 vertical:lr line:-2,end size:0.125%\nplaced\n" +
+				"\n\nNOTE\n100:00:00.000 --> 100:00:00.001 line:12.5% position:0% align:right\n" +
+				"\n\n00:00:00.000 --> 00:00:00.000\na\n<b>b</b>\n",
+		},
+		"ExplicitDefaults": {
+			opts: vtt.WriteOptions{ExplicitDefaults: true},
+			want: "WEBVTT - a title\n" +
+				"\nSTYLE\n::cue { color: red }\n::cue(b) {}\n" +
+				"\nREGION\nid:r1 width:40.5% lines:2 regionanchor:10%,90% viewportanchor:0%,100% scroll:up\n" +
+				"\nREGION\nwidth:100% lines:3 regionanchor:0%,100% viewportanchor:0%,100%\n" +
+				"\nintro\n00:00:00.500 --> 00:00:02.000 region:r1 position:25%,line-left size:100% align:start\n<v Roger>Hello</v>\nworld\n" +
+				"\n01:00:00.000 --> 01:00:01.250 vertical:lr line:-2,end size:0.125% align:center\nplaced\n" +
+				"\nNOTE\n100:00:00.000 --> 100:00:00.001 line:12.5%,start position:0% size:100% align:right\n" +
+				"\n00:00:00.000 --> 00:00:00.000 size:100% align:center\na\n<b>b</b>\n",
+		},
+		"OmitZeroHours": {
+			opts: vtt.WriteOptions{OmitZeroHours: true},
+			want: "WEBVTT - a title\n" +
+				"\nSTYLE\n::cue { color: red }\n::cue(b) {}\n" +
+				"\nREGION\nid:r1 width:40.5% lines:2 regionanchor:10%,90% viewportanchor:0%,100% scroll:up\n" +
+				"\nREGION\nwidth:100% lines:3 regionanchor:0%,100% viewportanchor:0%,100%\n" +
+				"\nintro\n00:00.500 --> 00:02.000 region:r1 position:25%,line-left align:start\n<v Roger>Hello</v>\nworld\n" +
+				"\n01:00:00.000 --> 01:00:01.250 vertical:lr line:-2,end size:0.125%\nplaced\n" +
+				"\nNOTE\n100:00:00.000 --> 100:00:00.001 line:12.5% position:0% align:right\n" +
+				"\n00:00.000 --> 00:00.000\na\n<b>b</b>\n",
+		},
+	}
+	for name, tc := range cases {
+		b, err := sampleFile().MarshalTextWithOptions(tc.opts)
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, string(b), name)
+	}
+}
+
+func TestFile_MarshalTextWithOptions_OmitZeroHours(t *testing.T) {
+	cue := vtt.NewCue(time.Hour-time.Microsecond, time.Hour, "x")
+	b, err := (&vtt.File{Cues: []*vtt.Cue{cue}}).MarshalTextWithOptions(vtt.WriteOptions{OmitZeroHours: true})
+	require.NoError(t, err)
+	assert.Equal(t, "WEBVTT\n\n59:59.999 --> 01:00:00.000\nx\n", string(b))
+}
+
+func allWriteOptions() []vtt.WriteOptions {
+	var all []vtt.WriteOptions
+	for i := range 32 {
+		all = append(all, vtt.WriteOptions{
+			CRLF:             i&1 != 0,
+			ExplicitDefaults: i&2 != 0,
+			OmitZeroHours:    i&4 != 0,
+			BlankLines:       i >> 3,
+		})
+	}
+
+	return all
+}
+
+func TestFile_RoundTripWithOptions(t *testing.T) {
+	for _, opts := range allWriteOptions() {
+		f := sampleFile()
+		b, err := f.MarshalTextWithOptions(opts)
+		require.NoError(t, err, "%+v", opts)
+
+		parsed, err := vtt.ParseBytes(b)
+		require.NoError(t, err, "%+v", opts)
+		assert.Equal(t, f, parsed, "%+v", opts)
+
+		again, err := parsed.MarshalTextWithOptions(opts)
+		require.NoError(t, err)
+		assert.Equal(t, string(b), string(again), "%+v", opts)
+	}
+}
+
+func TestFile_WriteToWithOptions(t *testing.T) {
+	opts := vtt.WriteOptions{CRLF: true}
+	want, err := sampleFile().MarshalTextWithOptions(opts)
+	require.NoError(t, err)
+
+	var buf bytes.Buffer
+	n, err := sampleFile().WriteToWithOptions(&buf, opts)
+	require.NoError(t, err)
+	assert.Equal(t, int64(buf.Len()), n)
+	assert.Equal(t, string(want), buf.String())
+
+	buf.Reset()
+	n, err = (&vtt.File{Description: "a\nb"}).WriteToWithOptions(&buf, opts)
+	assert.ErrorIs(t, err, vtt.ErrInvalid)
+	assert.Zero(t, n)
+	assert.Zero(t, buf.Len())
+}

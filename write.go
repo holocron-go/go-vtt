@@ -5,6 +5,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 )
 
 /*
@@ -19,9 +20,16 @@ written: a WebVTT file has no such setting.
 
 WriteTo holds the whole file in memory before it writes it. Encoder writes a
 file a cue at a time instead, with no such guarantee for the whole file.
+
+WriteTo writes as WriteToWithOptions does with the zero WriteOptions.
 */
 func (f *File) WriteTo(w io.Writer) (int64, error) {
-	b, err := f.MarshalText()
+	return f.WriteToWithOptions(w, WriteOptions{})
+}
+
+// WriteToWithOptions is WriteTo, written as opts tell. See WriteOptions.
+func (f *File) WriteToWithOptions(w io.Writer, opts WriteOptions) (int64, error) {
+	b, err := f.MarshalTextWithOptions(opts)
 	if err != nil {
 		return 0, err
 	}
@@ -32,45 +40,53 @@ func (f *File) WriteTo(w io.Writer) (int64, error) {
 
 // MarshalText is f as a WebVTT file. See WriteTo.
 func (f *File) MarshalText() ([]byte, error) {
+	return f.MarshalTextWithOptions(WriteOptions{})
+}
+
+// MarshalTextWithOptions is MarshalText, written as opts tell. See
+// WriteOptions.
+func (f *File) MarshalTextWithOptions(opts WriteOptions) ([]byte, error) {
 	if err := f.Validate(); err != nil {
 		return nil, err
 	}
 
 	var buf bytes.Buffer
-	f.write(&buf)
+	opts.write(&buf, f)
 
 	return buf.Bytes(), nil
 }
 
 // write writes f, valid by Validate, to buf.
-func (f *File) write(buf *bytes.Buffer) {
-	f.writeHeader(buf)
+func (o *WriteOptions) write(buf *bytes.Buffer, f *File) {
+	o.writeHeader(buf, f)
 	for _, cue := range f.Cues {
-		writeCue(buf, cue)
+		o.writeCue(buf, cue)
 	}
 }
 
 // writeHeader writes all of f but its cues to buf.
-func (f *File) writeHeader(buf *bytes.Buffer) {
+func (o *WriteOptions) writeHeader(buf *bytes.Buffer, f *File) {
 	buf.WriteString(signature)
 	if f.Description != "" {
 		buf.WriteString(" ")
 		buf.WriteString(f.Description)
 	}
-	buf.WriteString("\n")
+	o.writeLineBreak(buf)
 
 	for _, css := range f.StyleSheets {
-		buf.WriteString("\nSTYLE\n")
-		buf.WriteString(css)
-		buf.WriteString("\n")
+		o.writeBlankLines(buf)
+		buf.WriteString("STYLE")
+		o.writeLineBreak(buf)
+		o.writeLines(buf, css)
+		o.writeLineBreak(buf)
 	}
 
 	for _, region := range f.Regions {
-		writeRegion(buf, region)
+		o.writeRegion(buf, region)
 	}
 }
 
-func writeRegion(buf *bytes.Buffer, r *Region) {
+func (o *WriteOptions) writeRegion(buf *bytes.Buffer, r *Region) {
 	var settings []string
 	if r.ID != "" {
 		settings = append(settings, "id:"+r.ID)
@@ -85,33 +101,79 @@ func writeRegion(buf *bytes.Buffer, r *Region) {
 		settings = append(settings, "scroll:"+string(r.Scroll))
 	}
 
-	buf.WriteString("\nREGION\n")
+	o.writeBlankLines(buf)
+	buf.WriteString("REGION")
+	o.writeLineBreak(buf)
 	buf.WriteString(strings.Join(settings, " "))
-	buf.WriteString("\n")
+	o.writeLineBreak(buf)
 }
 
-func writeCue(buf *bytes.Buffer, c *Cue) {
-	buf.WriteString("\n")
+func (o *WriteOptions) writeCue(buf *bytes.Buffer, c *Cue) {
+	o.writeBlankLines(buf)
 	if c.ID != "" {
 		buf.WriteString(c.ID)
-		buf.WriteString("\n")
+		o.writeLineBreak(buf)
 	}
-	buf.Write(appendTimestamp(buf.AvailableBuffer(), c.Start))
+	o.writeTimestamp(buf, c.Start)
 	buf.WriteString(" --> ")
-	buf.Write(appendTimestamp(buf.AvailableBuffer(), c.End))
-	for _, setting := range cueSettings(c) {
+	o.writeTimestamp(buf, c.End)
+	for _, setting := range o.cueSettings(c) {
 		buf.WriteString(" ")
 		buf.WriteString(setting)
 	}
-	buf.WriteString("\n")
+	o.writeLineBreak(buf)
 	if c.Text != "" {
-		buf.WriteString(c.Text)
-		buf.WriteString("\n")
+		o.writeLines(buf, c.Text)
+		o.writeLineBreak(buf)
 	}
 }
 
-// cueSettings are the settings of c, the defaults left out.
-func cueSettings(c *Cue) []string {
+// writeTimestamp writes d, a time of a cue valid by Validate, so not negative,
+// as a timestamp of a cue timing.
+func (o *WriteOptions) writeTimestamp(buf *bytes.Buffer, d time.Duration) {
+	if o.OmitZeroHours && d < time.Hour {
+		buf.Write(appendShortTimestamp(buf.AvailableBuffer(), d))
+		return
+	}
+	buf.Write(appendTimestamp(buf.AvailableBuffer(), d))
+}
+
+// writeLineBreak writes a line break.
+func (o *WriteOptions) writeLineBreak(buf *bytes.Buffer) {
+	if o.CRLF {
+		buf.WriteString("\r\n")
+		return
+	}
+	buf.WriteByte('\n')
+}
+
+// writeBlankLines writes the blank lines before a block.
+func (o *WriteOptions) writeBlankLines(buf *bytes.Buffer) {
+	for range max(o.BlankLines, 1) {
+		o.writeLineBreak(buf)
+	}
+}
+
+// writeLines writes s, lines apart by a line feed, with the line breaks of o.
+func (o *WriteOptions) writeLines(buf *bytes.Buffer, s string) {
+	if !o.CRLF {
+		buf.WriteString(s)
+		return
+	}
+	for {
+		line, rest, found := strings.Cut(s, "\n")
+		buf.WriteString(line)
+		if !found {
+			return
+		}
+		o.writeLineBreak(buf)
+		s = rest
+	}
+}
+
+// cueSettings are the settings of c, the defaults left out unless
+// ExplicitDefaults.
+func (o *WriteOptions) cueSettings(c *Cue) []string {
 	var settings []string
 	if c.Region != nil {
 		settings = append(settings, "region:"+c.Region.ID)
@@ -120,29 +182,29 @@ func cueSettings(c *Cue) []string {
 		settings = append(settings, "vertical:"+string(c.Vertical))
 	}
 	if !c.LineAuto {
-		settings = append(settings, "line:"+lineSetting(c))
+		settings = append(settings, "line:"+o.lineSetting(c))
 	}
 	if !c.PositionAuto {
 		settings = append(settings, "position:"+positionSetting(c))
 	}
-	if c.Size != 100 {
+	if c.Size != 100 || o.ExplicitDefaults {
 		settings = append(settings, "size:"+formatPercentage(c.Size))
 	}
-	if c.Align != AlignCenter {
+	if c.Align != AlignCenter || o.ExplicitDefaults {
 		settings = append(settings, "align:"+string(c.Align))
 	}
 
 	return settings
 }
 
-func lineSetting(c *Cue) string {
+func (o *WriteOptions) lineSetting(c *Cue) string {
 	var line string
 	if c.SnapToLines {
 		line = strconv.FormatFloat(c.Line, 'f', -1, 64)
 	} else {
 		line = formatPercentage(c.Line)
 	}
-	if c.LineAlign != LineAlignStart {
+	if c.LineAlign != LineAlignStart || o.ExplicitDefaults {
 		line += "," + string(c.LineAlign)
 	}
 

@@ -56,6 +56,18 @@ func appendTimestamp(dst []byte, d time.Duration) []byte {
 	return appendDigits(dst, ms%1000, 3)
 }
 
+// appendShortTimestamp appends d, from 0 to less than an hour, formatted as
+// mm:ss.ttt to dst, and is the extended slice. d is truncated to milliseconds.
+func appendShortTimestamp(dst []byte, d time.Duration) []byte {
+	ms := int64(d / time.Millisecond)
+	dst = appendDigits(dst, ms/60_000, 2)
+	dst = append(dst, ':')
+	dst = appendDigits(dst, ms/1000%60, 2)
+	dst = append(dst, '.')
+
+	return appendDigits(dst, ms%1000, 3)
+}
+
 // appendDigits appends the n least significant decimal digits of v, which is
 // not negative, to dst.
 func appendDigits(dst []byte, v int64, n int) []byte {

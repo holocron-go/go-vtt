@@ -84,3 +84,33 @@ func cueTextDepthExceeds(text string, limit int) bool {
 
 	return false
 }
+
+/*
+WriteOptions are the options of File.WriteToWithOptions,
+File.MarshalTextWithOptions and NewEncoderWithOptions: how a file is written,
+not what is written of it. Whatever the options, the file is parsed back to
+the same file. The zero WriteOptions write as File.WriteTo does.
+*/
+type WriteOptions struct {
+	// CRLF ends each line with CRLF, "\r\n", instead of LF, "\n": the line
+	// breaks within a style sheet and a cue text too.
+	CRLF bool
+
+	// BlankLines is the number of blank lines before each block: a style
+	// sheet, a region or a cue. Less than 1 is 1.
+	BlankLines int
+
+	// ExplicitDefaults writes the cue settings of the default values too, of
+	// those that WebVTT has a setting for: "size:100%", "align:center", and
+	// the line alignment "start" of a line, as "line:0,start". The writing
+	// direction horizontal, an auto line, an auto position, the position
+	// alignment auto and the region scroll none have no setting, and are
+	// left out still. The settings of a region are written all as they are
+	// with no option.
+	ExplicitDefaults bool
+
+	// OmitZeroHours writes a time of a cue timing less than an hour as
+	// mm:ss.ttt, with no hours, instead of hh:mm:ss.ttt. A time of an hour
+	// or more has its hours whatever the option.
+	OmitZeroHours bool
+}
