@@ -96,9 +96,9 @@ func writeCue(buf *bytes.Buffer, c *Cue) {
 		buf.WriteString(c.ID)
 		buf.WriteString("\n")
 	}
-	buf.WriteString(FormatTimestamp(c.Start))
+	buf.Write(appendTimestamp(buf.AvailableBuffer(), c.Start))
 	buf.WriteString(" --> ")
-	buf.WriteString(FormatTimestamp(c.End))
+	buf.Write(appendTimestamp(buf.AvailableBuffer(), c.End))
 	for _, setting := range cueSettings(c) {
 		buf.WriteString(" ")
 		buf.WriteString(setting)
