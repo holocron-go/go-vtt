@@ -1,6 +1,7 @@
 package vtt_test
 
 import (
+	"bytes"
 	"math"
 	"testing"
 
@@ -39,7 +40,45 @@ func TestFile_Validate_Index(t *testing.T) {
 	f.Cues[0].Region = vtt.NewRegion()
 	f.Cues[0].Region.ID = "r1"
 	assert.EqualError(t, f.Validate(),
-		"cue 0: vtt: invalid value: the region is not the last region of its id in the file")
+		`cue 0: vtt: invalid value: region "r1" is not of the settings of the last region of its id in the file`)
+
+	f = sampleFile()
+	f.Cues[0].Region = vtt.NewRegion()
+	f.Cues[0].Region.ID = "r2"
+	assert.EqualError(t, f.Validate(), `cue 0: vtt: invalid value: region "r2" is not in the file`)
+}
+
+func TestFile_Validate_RegionByID(t *testing.T) {
+	// a copy of the region of the file is resolved by its identifier.
+	f := sampleFile()
+	copied := *f.Regions[0]
+	f.Cues[0].Region = &copied
+	require.NoError(t, f.Validate())
+
+	b, err := f.MarshalText()
+	require.NoError(t, err)
+	want, err := sampleFile().MarshalText()
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(b))
+
+	parsed, err := vtt.Parse(bytes.NewReader(b))
+	require.NoError(t, err)
+	assert.Same(t, parsed.Regions[0], parsed.Cues[0].Region)
+
+	// a copy of other settings is not.
+	copied.Lines = 5
+	require.ErrorIs(t, f.Validate(), vtt.ErrInvalid)
+
+	// a copy of the last region of its identifier is, of an earlier one not.
+	f = sampleFile()
+	last := *f.Regions[0]
+	last.Lines = 7
+	f.Regions = append(f.Regions, &last)
+	copied = last
+	f.Cues[0].Region = &copied
+	require.NoError(t, f.Validate())
+	f.Cues[0].Region = f.Regions[0]
+	require.ErrorIs(t, f.Validate(), vtt.ErrInvalid)
 }
 
 func TestRegion_Validate(t *testing.T) {

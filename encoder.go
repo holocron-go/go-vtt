@@ -74,8 +74,9 @@ func (e *Encoder) WriteHeader(f *File) error {
 /*
 WriteCue writes c after the header and the cues written before it. Nothing is
 written when c is not valid by File.Validate as a cue of the file: by
-Cue.Validate, and of no region or of the last region of its identifier among
-the regions of WriteHeader. The error tells the index of c among the cues
+Cue.Validate, and of no region or of a region of the identifier and the
+settings of the last region of its identifier among the regions of
+WriteHeader. The error tells the index of c among the cues
 written, as "cue 2: ...".
 */
 func (e *Encoder) WriteCue(c *Cue) error {
