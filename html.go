@@ -34,7 +34,7 @@ func (n *Node) writeHTML(sb *strings.Builder) {
 	case RootNode:
 		n.writeChildrenHTML(sb)
 	case TextNode:
-		_, _ = textEscaper.WriteString(sb, n.Value)
+		writeEscaped(sb, n.Value, false)
 	case TimestampNode:
 		sb.WriteString("<?timestamp ")
 		var timestamp [len("00:00:00.000")]byte
@@ -76,16 +76,43 @@ func writeAttribute(sb *strings.Builder, name string, values ...string) {
 		if i > 0 {
 			sb.WriteString(" ")
 		}
-		_, _ = attributeEscaper.WriteString(sb, value)
+		writeEscaped(sb, value, true)
 	}
 	sb.WriteString(`"`)
 }
 
-var (
-	textEscaper = strings.NewReplacer(
-		"&", "&amp;", "\u00a0", "&nbsp;", "<", "&lt;", ">", "&gt;",
-	)
-	attributeEscaper = strings.NewReplacer(
-		"&", "&amp;", "\u00a0", "&nbsp;", `"`, "&quot;", "<", "&lt;", ">", "&gt;",
-	)
-)
+// writeEscaped writes s escaped as HTML serializes text: "&", U+00A0, "<"
+// and ">", and '"' too in an attribute.
+func writeEscaped(sb *strings.Builder, s string, attribute bool) {
+	last := 0
+	for i := 0; i < len(s); i++ {
+		var escaped string
+		switch s[i] {
+		case '&':
+			escaped = "&amp;"
+		case '<':
+			escaped = "&lt;"
+		case '>':
+			escaped = "&gt;"
+		case '"':
+			if !attribute {
+				continue
+			}
+			escaped = "&quot;"
+		case 0xC2: // U+00A0 is C2 A0 in UTF-8.
+			if i+1 >= len(s) || s[i+1] != 0xA0 {
+				continue
+			}
+			escaped = "&nbsp;"
+		default:
+			continue
+		}
+		sb.WriteString(s[last:i])
+		sb.WriteString(escaped)
+		if escaped == "&nbsp;" {
+			i++
+		}
+		last = i + 1
+	}
+	sb.WriteString(s[last:])
+}

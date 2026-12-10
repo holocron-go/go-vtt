@@ -36,12 +36,11 @@ func appendTimestamp(b []byte, d time.Duration) []byte {
 	}
 
 	ms := int64(d / time.Millisecond)
-	if hours := ms / 3_600_000; hours < 10 {
-		b = append(b, '0', byte('0'+hours))
-	} else {
-		b = strconv.AppendInt(b, hours, 10)
+	hours, minutes, seconds, millis := ms/3_600_000, ms/60_000%60, ms/1000%60, ms%1000
+	if hours < 10 {
+		b = append(b, '0')
 	}
-	minutes, seconds, millis := ms/60_000%60, ms/1000%60, ms%1000
+	b = strconv.AppendInt(b, hours, 10)
 
 	return append(b,
 		':', byte('0'+minutes/10), byte('0'+minutes%10),
