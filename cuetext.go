@@ -103,7 +103,7 @@ func parseCueText(text, language string, hasLanguage bool) *Node {
 		case stringToken:
 			current.append(&Node{Type: TextNode, Value: token.value})
 		case startTagToken:
-			nodeType, ok := startTagNodes[token.value]
+			nodeType, ok := tagNodeType(token.value)
 			if !ok || (nodeType == RubyTextNode && current.Type != RubyNode) {
 				continue
 			}
@@ -114,18 +114,14 @@ func parseCueText(text, language string, hasLanguage bool) *Node {
 			if nodeType == LanguageNode {
 				languages = append(languages, token.annotation)
 			}
-			for _, class := range token.classes {
-				if class != "" {
-					node.Classes = append(node.Classes, class)
-				}
-			}
+			node.Classes = token.classes
 			if len(languages) > 0 {
 				node.Language = languages[len(languages)-1]
 			}
 			current.append(node)
 			current = node
 		case endTagToken:
-			nodeType, ok := startTagNodes[token.value]
+			nodeType, ok := tagNodeType(token.value)
 			switch {
 			case ok && current.Type == nodeType && nodeType != LanguageNode:
 				current = current.Parent
@@ -145,10 +141,28 @@ func parseCueText(text, language string, hasLanguage bool) *Node {
 	return result
 }
 
-// startTagNodes are the nodes of the tags, by their name.
-var startTagNodes = map[string]NodeType{
-	"c": ClassNode, "i": ItalicNode, "b": BoldNode, "u": UnderlineNode,
-	"ruby": RubyNode, "rt": RubyTextNode, "v": VoiceNode, "lang": LanguageNode,
+// tagNodeType is the type of the nodes of the tag of name.
+func tagNodeType(name string) (NodeType, bool) {
+	switch name {
+	case "c":
+		return ClassNode, true
+	case "i":
+		return ItalicNode, true
+	case "b":
+		return BoldNode, true
+	case "u":
+		return UnderlineNode, true
+	case "ruby":
+		return RubyNode, true
+	case "rt":
+		return RubyTextNode, true
+	case "v":
+		return VoiceNode, true
+	case "lang":
+		return LanguageNode, true
+	default:
+		return RootNode, false
+	}
 }
 
 type tokenKind uint8
@@ -162,7 +176,8 @@ const (
 
 // token is a token of the cue text tokenizer: value is the string of a
 // string token, the tag name of a start or an end tag, and the tag value of a
-// timestamp tag.
+// timestamp tag. classes are the classes of a start tag, the empty ones left
+// out.
 type token struct {
 	kind       tokenKind
 	value      string
@@ -170,164 +185,92 @@ type token struct {
 	annotation string
 }
 
-type tokenizerState uint8
-
-const (
-	dataState tokenizerState = iota
-	tagState
-	startTagState
-	startTagClassState
-	startTagAnnotationState
-	endTagState
-	timestampTagState
-)
-
 type tokenizer struct {
 	input string
 	pos   int
 }
 
-// next is the next token of the WebVTT cue text tokenizer. The character
-// reference states consume a reference where they meet "&", in the data and
-// the start tag annotation states.
-//
-// refs: https://w3c.github.io/webvtt/#webvtt-cue-text-tokenizer
+/*
+next is the next token of the WebVTT cue text tokenizer. Its states are not
+walked one character at a time: a string token runs to the next "<", and each
+of the tag states ends its tag at the next ">", so a tag is the text up to it,
+cut where the states change. The character reference states, of the data and
+the start tag annotation states, never consume a "<" or a ">".
+
+refs: https://w3c.github.io/webvtt/#webvtt-cue-text-tokenizer
+*/
 func (t *tokenizer) next() token {
-	state := dataState
-	var (
-		result, buffer strings.Builder
-		classes        []string
-	)
-
-	for ; ; t.pos++ {
-		if t.pos >= len(t.input) {
-			break
+	rest := t.input[t.pos:]
+	if rest[0] != '<' {
+		end := strings.IndexByte(rest, '<')
+		if end < 0 {
+			end = len(rest)
 		}
-		c := t.input[t.pos]
+		t.pos += end
 
-		switch state {
-		case dataState:
-			switch c {
-			case '&':
-				t.characterReference(&result)
-			case '<':
-				if result.Len() > 0 {
-					return token{kind: stringToken, value: result.String()}
-				}
-				state = tagState
-			default:
-				result.WriteByte(c)
-			}
-		case tagState:
-			switch c {
-			case '\t', '\n', '\f', ' ':
-				state = startTagAnnotationState
-			case '.':
-				state = startTagClassState
-			case '/':
-				state = endTagState
-			case '>':
-				t.pos++
-				return token{kind: startTagToken}
-			default:
-				result.WriteByte(c)
-				if isASCIIDigit(c) {
-					state = timestampTagState
-				} else {
-					state = startTagState
-				}
-			}
-		case startTagState:
-			switch c {
-			case '\t', '\f', ' ':
-				state = startTagAnnotationState
-			case '\n':
-				buffer.WriteByte(c)
-				state = startTagAnnotationState
-			case '.':
-				state = startTagClassState
-			case '>':
-				t.pos++
-				return token{kind: startTagToken, value: result.String()}
-			default:
-				result.WriteByte(c)
-			}
-		case startTagClassState:
-			switch c {
-			case '\t', '\f', ' ':
-				classes = append(classes, buffer.String())
-				buffer.Reset()
-				state = startTagAnnotationState
-			case '\n':
-				classes = append(classes, buffer.String())
-				buffer.Reset()
-				buffer.WriteByte(c)
-				state = startTagAnnotationState
-			case '.':
-				classes = append(classes, buffer.String())
-				buffer.Reset()
-			case '>':
-				t.pos++
-				return token{kind: startTagToken, value: result.String(), classes: append(classes, buffer.String())}
-			default:
-				buffer.WriteByte(c)
-			}
-		case startTagAnnotationState:
-			switch c {
-			case '&':
-				t.characterReference(&buffer)
-			case '>':
-				t.pos++
-				return startTag(result.String(), classes, buffer.String())
-			default:
-				buffer.WriteByte(c)
-			}
-		case endTagState:
-			if c == '>' {
-				t.pos++
-				return token{kind: endTagToken, value: result.String()}
-			}
-			result.WriteByte(c)
-		case timestampTagState:
-			if c == '>' {
-				t.pos++
-				return token{kind: timestampToken, value: result.String()}
-			}
-			result.WriteByte(c)
-		}
+		return token{kind: stringToken, value: unescape(rest[:end])}
 	}
 
-	switch state {
-	case tagState, startTagState:
-		return token{kind: startTagToken, value: result.String()}
-	case startTagClassState:
-		return token{kind: startTagToken, value: result.String(), classes: append(classes, buffer.String())}
-	case startTagAnnotationState:
-		return startTag(result.String(), classes, buffer.String())
-	case endTagState:
-		return token{kind: endTagToken, value: result.String()}
-	case timestampTagState:
-		return token{kind: timestampToken, value: result.String()}
-	default:
-		return token{kind: stringToken, value: result.String()}
+	tag, _, closed := strings.Cut(rest[1:], ">")
+	t.pos += 1 + len(tag)
+	if closed {
+		t.pos++
 	}
+
+	return parseTag(tag)
 }
 
-// startTag is a start tag of an annotation, its ASCII whitespace stripped and
-// collapsed into a space.
-func startTag(name string, classes []string, annotation string) token {
-	return token{
-		kind:       startTagToken,
-		value:      name,
-		classes:    classes,
-		annotation: strings.Join(strings.FieldsFunc(annotation, isASCIIWhitespace), " "),
+// parseTag is the token of the text of a tag between "<" and ">".
+func parseTag(tag string) token {
+	switch {
+	case tag == "":
+		return token{kind: startTagToken}
+	case tag[0] == '/':
+		return token{kind: endTagToken, value: tag[1:]}
+	case isASCIIDigit(tag[0]):
+		return token{kind: timestampToken, value: tag}
 	}
+
+	head, annotation := tag, ""
+	if i := strings.IndexAny(tag, "\t\n\f "); i >= 0 {
+		head, annotation = tag[:i], tag[i+1:]
+	}
+	name, classes, _ := strings.Cut(head, ".")
+	result := token{kind: startTagToken, value: name}
+	if annotation != "" {
+		result.annotation = strings.Join(strings.FieldsFunc(unescape(annotation), isASCIIWhitespace), " ")
+	}
+	for class := range strings.SplitSeq(classes, ".") {
+		if class != "" {
+			result.classes = append(result.classes, class)
+		}
+	}
+
+	return result
+}
+
+// unescape is s with its character references resolved.
+func unescape(s string) string {
+	amp := strings.IndexByte(s, '&')
+	if amp < 0 {
+		return s
+	}
+
+	var sb strings.Builder
+	sb.Grow(len(s))
+	for ; amp >= 0; amp = strings.IndexByte(s, '&') {
+		sb.WriteString(s[:amp])
+		s = s[amp+characterReference(&sb, s[amp:]):]
+	}
+	sb.WriteString(s)
+
+	return sb.String()
 }
 
 /*
-characterReference consumes a character reference at the "&" at the position
-into to, as HTML does out of an attribute, and leaves the position at the last
-character it consumed: "&" alone when there is no reference.
+characterReference consumes a character reference of s, which starts with
+"&", into to, as HTML does out of an attribute, and is the count of bytes it
+consumed: 1 for an "&" alone when there is no reference.
 
 A named reference is resolved by the html package, which has the table of HTML
 and matches the longest name, of a semicolon or of none, as HTML does. The
@@ -336,32 +279,30 @@ is resolved here, as the html package does not bound its number.
 
 refs: https://html.spec.whatwg.org/multipage/parsing.html#character-reference-state
 */
-func (t *tokenizer) characterReference(to *strings.Builder) {
-	start := t.pos + 1
-	if start < len(t.input) && t.input[start] == '#' {
-		t.numericCharacterReference(to)
-		return
+func characterReference(to *strings.Builder, s string) int {
+	if len(s) > 1 && s[1] == '#' {
+		return numericCharacterReference(to, s)
 	}
 
-	end := start
-	for end < len(t.input) && isASCIIAlphanumeric(t.input[end]) {
+	end := 1
+	for end < len(s) && isASCIIAlphanumeric(s[end]) {
 		end++
 	}
-	if end == start {
+	if end == 1 {
 		to.WriteByte('&')
-		return
+		return 1
 	}
-	if end < len(t.input) && t.input[end] == ';' {
+	if end < len(s) && s[end] == ';' {
 		end++
 	}
+	to.WriteString(html.UnescapeString(s[:end]))
 
-	to.WriteString(html.UnescapeString(t.input[t.pos:end]))
-	t.pos = end - 1
+	return end
 }
 
-func (t *tokenizer) numericCharacterReference(to *strings.Builder) {
-	pos := t.pos + 2
-	hex := pos < len(t.input) && (t.input[pos] == 'x' || t.input[pos] == 'X')
+func numericCharacterReference(to *strings.Builder, s string) int {
+	pos := 2
+	hex := pos < len(s) && (s[pos] == 'x' || s[pos] == 'X')
 	if hex {
 		pos++
 	}
@@ -369,8 +310,8 @@ func (t *tokenizer) numericCharacterReference(to *strings.Builder) {
 	const limit = 0x110000
 	var code rune
 	digits := pos
-	for ; pos < len(t.input); pos++ {
-		d, ok := digitValue(t.input[pos], hex)
+	for ; pos < len(s); pos++ {
+		d, ok := digitValue(s[pos], hex)
 		if !ok {
 			break
 		}
@@ -384,14 +325,14 @@ func (t *tokenizer) numericCharacterReference(to *strings.Builder) {
 	}
 	if pos == digits {
 		to.WriteByte('&')
-		return
+		return 1
 	}
-	if pos < len(t.input) && t.input[pos] == ';' {
+	if pos < len(s) && s[pos] == ';' {
 		pos++
 	}
-
 	to.WriteRune(numericReference(code))
-	t.pos = pos - 1
+
+	return pos
 }
 
 // numericReference is the character of a numeric character reference of code.
