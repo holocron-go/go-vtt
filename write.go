@@ -142,38 +142,40 @@ func writeRegion(buf *bytes.Buffer, r *Region) error {
 		return invalid("scroll %q", r.Scroll)
 	}
 
-	var settings []string
+	buf.WriteString("\nREGION\n")
 	if r.ID != "" {
-		settings = append(settings, "id:"+r.ID)
+		buf.WriteString("id:")
+		buf.WriteString(r.ID)
+		buf.WriteString(" ")
 	}
-	width, err := formatPercentage("width", r.Width)
-	if err != nil {
+	buf.WriteString("width:")
+	if err := writePercentage(buf, "width", r.Width); err != nil {
 		return err
 	}
-	settings = append(settings, "width:"+width, "lines:"+strconv.Itoa(r.Lines))
-	for _, anchor := range []struct {
+	buf.WriteString(" lines:")
+	buf.Write(strconv.AppendInt(buf.AvailableBuffer(), int64(r.Lines), 10))
+	for _, anchor := range [...]struct {
 		name string
 		x, y float64
 	}{
 		{"regionanchor", r.RegionAnchorX, r.RegionAnchorY},
 		{"viewportanchor", r.ViewportAnchorX, r.ViewportAnchorY},
 	} {
-		x, err := formatPercentage(anchor.name, anchor.x)
-		if err != nil {
+		buf.WriteString(" ")
+		buf.WriteString(anchor.name)
+		buf.WriteString(":")
+		if err := writePercentage(buf, anchor.name, anchor.x); err != nil {
 			return err
 		}
-		y, err := formatPercentage(anchor.name, anchor.y)
-		if err != nil {
+		buf.WriteString(",")
+		if err := writePercentage(buf, anchor.name, anchor.y); err != nil {
 			return err
 		}
-		settings = append(settings, anchor.name+":"+x+","+y)
 	}
 	if r.Scroll != ScrollNone {
-		settings = append(settings, "scroll:"+string(r.Scroll))
+		buf.WriteString(" scroll:")
+		buf.WriteString(string(r.Scroll))
 	}
-
-	buf.WriteString("\nREGION\n")
-	buf.WriteString(strings.Join(settings, " "))
 	buf.WriteString("\n")
 
 	return nil
@@ -193,22 +195,16 @@ func (f *File) writeCue(buf *bytes.Buffer, c *Cue) error {
 		return invalid("negative time")
 	}
 
-	settings, err := f.cueSettings(c)
-	if err != nil {
-		return err
-	}
-
 	buf.WriteString("\n")
 	if c.ID != "" {
 		buf.WriteString(c.ID)
 		buf.WriteString("\n")
 	}
-	buf.WriteString(FormatTimestamp(c.Start))
+	buf.Write(appendTimestamp(buf.AvailableBuffer(), c.Start))
 	buf.WriteString(" --> ")
-	buf.WriteString(FormatTimestamp(c.End))
-	for _, setting := range settings {
-		buf.WriteString(" ")
-		buf.WriteString(setting)
+	buf.Write(appendTimestamp(buf.AvailableBuffer(), c.End))
+	if err := f.writeCueSettings(buf, c); err != nil {
+		return err
 	}
 	buf.WriteString("\n")
 	if c.Text != "" {
@@ -219,120 +215,113 @@ func (f *File) writeCue(buf *bytes.Buffer, c *Cue) error {
 	return nil
 }
 
-// cueSettings are the settings of c, the defaults left out.
-func (f *File) cueSettings(c *Cue) ([]string, error) {
-	var settings []string
+// writeCueSettings writes the settings of c, each after a space, the defaults
+// left out.
+func (f *File) writeCueSettings(buf *bytes.Buffer, c *Cue) error {
 	if c.Region != nil {
 		if c.Region.ID == "" || lastRegion(f.Regions, c.Region.ID) != c.Region {
-			return nil, invalid("the region is not the last region of its id in the file")
+			return invalid("the region is not the last region of its id in the file")
 		}
 		if c.Vertical != Horizontal || !c.LineAuto || c.Size != 100 {
-			return nil, invalid("a region of a vertical cue, or of a cue of a line or a size")
+			return invalid("a region of a vertical cue, or of a cue of a line or a size")
 		}
-		settings = append(settings, "region:"+c.Region.ID)
+		buf.WriteString(" region:")
+		buf.WriteString(c.Region.ID)
 	}
 
 	if !c.Vertical.Valid() {
-		return nil, invalid("vertical %q", c.Vertical)
+		return invalid("vertical %q", c.Vertical)
 	}
 	if c.Vertical != Horizontal {
-		settings = append(settings, "vertical:"+string(c.Vertical))
+		buf.WriteString(" vertical:")
+		buf.WriteString(string(c.Vertical))
 	}
 
-	line, err := lineSetting(c)
-	if err != nil {
-		return nil, err
+	if err := writeLineSetting(buf, c); err != nil {
+		return err
 	}
-	if line != "" {
-		settings = append(settings, "line:"+line)
-	}
-
-	position, err := positionSetting(c)
-	if err != nil {
-		return nil, err
-	}
-	if position != "" {
-		settings = append(settings, "position:"+position)
+	if err := writePositionSetting(buf, c); err != nil {
+		return err
 	}
 
 	if c.Size != 100 {
-		size, err := formatPercentage("size", c.Size)
-		if err != nil {
-			return nil, err
+		buf.WriteString(" size:")
+		if err := writePercentage(buf, "size", c.Size); err != nil {
+			return err
 		}
-		settings = append(settings, "size:"+size)
 	}
 
 	if !c.Align.Valid() {
-		return nil, invalid("align %q", c.Align)
+		return invalid("align %q", c.Align)
 	}
 	if c.Align != AlignCenter {
-		settings = append(settings, "align:"+string(c.Align))
+		buf.WriteString(" align:")
+		buf.WriteString(string(c.Align))
 	}
 
-	return settings, nil
+	return nil
 }
 
-func lineSetting(c *Cue) (string, error) {
+func writeLineSetting(buf *bytes.Buffer, c *Cue) error {
 	if !c.LineAlign.Valid() {
-		return "", invalid("line alignment %q", c.LineAlign)
+		return invalid("line alignment %q", c.LineAlign)
 	}
 	if c.LineAuto {
 		if c.LineAlign != LineAlignStart || !c.SnapToLines {
-			return "", invalid("a line alignment or a snap-to-lines false of an auto line")
+			return invalid("a line alignment or a snap-to-lines false of an auto line")
 		}
-		return "", nil
+		return nil
 	}
 
-	var line string
+	buf.WriteString(" line:")
 	if c.SnapToLines {
 		if math.IsNaN(c.Line) || math.IsInf(c.Line, 0) {
-			return "", invalid("line %v", c.Line)
+			return invalid("line %v", c.Line)
 		}
-		line = strconv.FormatFloat(c.Line, 'f', -1, 64)
-	} else {
-		percentage, err := formatPercentage("line", c.Line)
-		if err != nil {
-			return "", err
-		}
-		line = percentage
+		buf.Write(strconv.AppendFloat(buf.AvailableBuffer(), c.Line, 'f', -1, 64))
+	} else if err := writePercentage(buf, "line", c.Line); err != nil {
+		return err
 	}
 	if c.LineAlign != LineAlignStart {
-		line += "," + string(c.LineAlign)
+		buf.WriteString(",")
+		buf.WriteString(string(c.LineAlign))
 	}
 
-	return line, nil
+	return nil
 }
 
-func positionSetting(c *Cue) (string, error) {
+func writePositionSetting(buf *bytes.Buffer, c *Cue) error {
 	if !c.PositionAlign.Valid() {
-		return "", invalid("position alignment %q", c.PositionAlign)
+		return invalid("position alignment %q", c.PositionAlign)
 	}
 	if c.PositionAuto {
 		if c.PositionAlign != PositionAlignAuto {
-			return "", invalid("a position alignment of an auto position")
+			return invalid("a position alignment of an auto position")
 		}
-		return "", nil
+		return nil
 	}
 
-	position, err := formatPercentage("position", c.Position)
-	if err != nil {
-		return "", err
+	buf.WriteString(" position:")
+	if err := writePercentage(buf, "position", c.Position); err != nil {
+		return err
 	}
 	if c.PositionAlign != PositionAlignAuto {
-		position += "," + string(c.PositionAlign)
+		buf.WriteString(",")
+		buf.WriteString(string(c.PositionAlign))
 	}
 
-	return position, nil
+	return nil
 }
 
-func formatPercentage(name string, n float64) (string, error) {
+func writePercentage(buf *bytes.Buffer, name string, n float64) error {
 	if math.IsNaN(n) || n < 0 || n > 100 {
-		return "", invalid("%s %v is not a percentage from 0 to 100", name, n)
+		return invalid("%s %v is not a percentage from 0 to 100", name, n)
 	}
 	if n == 0 {
 		n = 0 // -0 is written as 0, as "-0%" is no percentage.
 	}
+	buf.Write(strconv.AppendFloat(buf.AvailableBuffer(), n, 'f', -1, 64))
+	buf.WriteString("%")
 
-	return strconv.FormatFloat(n, 'f', -1, 64) + "%", nil
+	return nil
 }
