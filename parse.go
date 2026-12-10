@@ -20,17 +20,17 @@ func Parse(r io.Reader) (*File, error) {
 
 // ParseBytes parses a WebVTT file of b. See Parse.
 func ParseBytes(b []byte) (*File, error) {
-	p := parser{input: decode(b)}
+	return ParseString(string(b))
+}
+
+// ParseString parses a WebVTT file of s. See Parse.
+func ParseString(s string) (*File, error) {
+	p := parser{input: decode(s)}
 	if err := p.parse(); err != nil {
 		return nil, err
 	}
 
 	return &p.file, nil
-}
-
-// ParseString parses a WebVTT file of s. See Parse.
-func ParseString(s string) (*File, error) {
-	return ParseBytes([]byte(s))
 }
 
 // UnmarshalText parses a WebVTT file of text into f. See Parse.
@@ -124,15 +124,18 @@ func (p *parser) collectBlock(inHeader bool) {
 	var (
 		lineCount  int
 		previous   = p.pos
-		buffer     strings.Builder
 		seenEOF    bool
 		seenArrow  bool
 		cue        *Cue
 		stylesheet bool
 		region     *Region
+		// The buffer is the lines input[bufStart:bufEnd]: the lines it
+		// collects follow each other, apart by the "\n" decode left.
+		bufStart, bufEnd int
 	)
 
 	for {
+		lineStart := p.pos
 		line := p.collectNot('\n')
 		lineCount++
 		if p.pastEnd() {
@@ -151,9 +154,9 @@ func (p *parser) collectBlock(inHeader bool) {
 			seenArrow = true
 			previous = p.pos
 			cue = NewCue(0, 0, "")
-			cue.ID = buffer.String()
+			cue.ID = p.input[bufStart:bufEnd]
 			if p.collectTimingsAndSettings(line, cue) {
-				buffer.Reset()
+				bufStart, bufEnd = p.pos, p.pos
 				p.seenCue = true
 			} else {
 				cue = nil
@@ -162,18 +165,18 @@ func (p *parser) collectBlock(inHeader bool) {
 			goto end
 		default:
 			if !inHeader && lineCount == 2 && !p.seenCue {
-				if isBlockHeader(buffer.String(), "STYLE") {
+				if isBlockHeader(p.input[bufStart:bufEnd], "STYLE") {
 					stylesheet = true
-					buffer.Reset()
-				} else if isBlockHeader(buffer.String(), "REGION") {
+					bufStart = lineStart
+				} else if isBlockHeader(p.input[bufStart:bufEnd], "REGION") {
 					region = NewRegion()
-					buffer.Reset()
+					bufStart = lineStart
 				}
 			}
-			if buffer.Len() > 0 {
-				buffer.WriteByte('\n')
+			if bufStart == bufEnd {
+				bufStart = lineStart
 			}
-			buffer.WriteString(line)
+			bufEnd = lineStart + len(line)
 			previous = p.pos
 		}
 
@@ -183,14 +186,15 @@ func (p *parser) collectBlock(inHeader bool) {
 	}
 
 end:
+	buffer := p.input[bufStart:bufEnd]
 	switch {
 	case cue != nil:
-		cue.Text = buffer.String()
+		cue.Text = buffer
 		p.file.Cues = append(p.file.Cues, cue)
 	case stylesheet:
-		p.file.StyleSheets = append(p.file.StyleSheets, buffer.String())
+		p.file.StyleSheets = append(p.file.StyleSheets, buffer)
 	case region != nil:
-		collectRegionSettings(buffer.String(), region)
+		collectRegionSettings(buffer, region)
 		p.file.Regions = append(p.file.Regions, region)
 	}
 }
@@ -210,9 +214,3 @@ func isASCIIWhitespace(c rune) bool {
 }
 
 func isASCIIDigit(c byte) bool { return '0' <= c && c <= '9' }
-
-// splitOnASCIIWhitespace splits s on ASCII whitespace, leaving out empty
-// tokens.
-func splitOnASCIIWhitespace(s string) []string {
-	return strings.FieldsFunc(s, isASCIIWhitespace)
-}

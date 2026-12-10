@@ -55,7 +55,7 @@ func settingNameValue(setting string) (string, string, bool) {
 //
 // refs: https://w3c.github.io/webvtt/#parse-the-webvtt-cue-settings
 func parseCueSettings(input string, regions []*Region, cue *Cue) {
-	for _, setting := range splitOnASCIIWhitespace(input) {
+	for setting := range strings.FieldsFuncSeq(input, isASCIIWhitespace) {
 		name, value, ok := settingNameValue(setting)
 		if !ok {
 			continue
@@ -172,7 +172,7 @@ func parsePositionSetting(value string, cue *Cue) {
 //
 // refs: https://w3c.github.io/webvtt/#collect-webvtt-region-settings
 func collectRegionSettings(input string, region *Region) {
-	for _, setting := range splitOnASCIIWhitespace(input) {
+	for setting := range strings.FieldsFuncSeq(input, isASCIIWhitespace) {
 		name, value, ok := settingNameValue(setting)
 		if !ok {
 			continue

@@ -85,7 +85,7 @@ func ParseCueTextLanguage(text, language string) *Node {
 
 func parseCueText(text, language string, hasLanguage bool) *Node {
 	if !utf8.ValidString(text) {
-		text = decodeUTF8([]byte(text))
+		text = decodeUTF8(text)
 	}
 
 	result := &Node{Type: RootNode}
@@ -320,7 +320,7 @@ func startTag(name string, classes []string, annotation string) token {
 		kind:       startTagToken,
 		value:      name,
 		classes:    classes,
-		annotation: strings.Join(splitOnASCIIWhitespace(annotation), " "),
+		annotation: strings.Join(strings.FieldsFunc(annotation, isASCIIWhitespace), " "),
 	}
 }
 
