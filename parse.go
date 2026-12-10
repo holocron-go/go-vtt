@@ -129,9 +129,8 @@ func (p *parser) collectBlock(inHeader bool) {
 		cue        *Cue
 		stylesheet bool
 		region     *Region
-		// The buffer is the lines input[bufStart:bufEnd]: the lines it
-		// collects follow each other, apart by the "\n" decode left.
-		bufStart, bufEnd int
+		buffer     string
+		bufStart   int
 	)
 
 	for {
@@ -154,9 +153,9 @@ func (p *parser) collectBlock(inHeader bool) {
 			seenArrow = true
 			previous = p.pos
 			cue = NewCue(0, 0, "")
-			cue.ID = p.input[bufStart:bufEnd]
+			cue.ID = buffer
 			if p.collectTimingsAndSettings(line, cue) {
-				bufStart, bufEnd = p.pos, p.pos
+				buffer = ""
 				p.seenCue = true
 			} else {
 				cue = nil
@@ -165,18 +164,18 @@ func (p *parser) collectBlock(inHeader bool) {
 			goto end
 		default:
 			if !inHeader && lineCount == 2 && !p.seenCue {
-				if isBlockHeader(p.input[bufStart:bufEnd], "STYLE") {
+				if isBlockHeader(buffer, "STYLE") {
 					stylesheet = true
-					bufStart = lineStart
-				} else if isBlockHeader(p.input[bufStart:bufEnd], "REGION") {
+					buffer = ""
+				} else if isBlockHeader(buffer, "REGION") {
 					region = NewRegion()
-					bufStart = lineStart
+					buffer = ""
 				}
 			}
-			if bufStart == bufEnd {
+			if buffer == "" {
 				bufStart = lineStart
 			}
-			bufEnd = lineStart + len(line)
+			buffer = p.input[bufStart : lineStart+len(line)]
 			previous = p.pos
 		}
 
@@ -186,7 +185,6 @@ func (p *parser) collectBlock(inHeader bool) {
 	}
 
 end:
-	buffer := p.input[bufStart:bufEnd]
 	switch {
 	case cue != nil:
 		cue.Text = buffer

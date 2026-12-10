@@ -191,11 +191,9 @@ type tokenizer struct {
 }
 
 /*
-next is the next token of the WebVTT cue text tokenizer. Its states are not
-walked one character at a time: a string token runs to the next "<", and each
-of the tag states ends its tag at the next ">", so a tag is the text up to it,
-cut where the states change. The character reference states, of the data and
-the start tag annotation states, never consume a "<" or a ">".
+next is the next token of the WebVTT cue text tokenizer. The character
+reference states, of the data and the start tag annotation states, never
+consume a "<" or a ">".
 
 refs: https://w3c.github.io/webvtt/#webvtt-cue-text-tokenizer
 */
