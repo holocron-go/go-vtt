@@ -44,11 +44,27 @@ func (f *File) WriteTo(w io.Writer) (int64, error) {
 // MarshalText is f as a WebVTT file. See WriteTo.
 func (f *File) MarshalText() ([]byte, error) {
 	var buf bytes.Buffer
+	buf.Grow(f.sizeHint())
 	if err := f.write(&buf); err != nil {
 		return nil, err
 	}
 
 	return buf.Bytes(), nil
+}
+
+// sizeHint is about the size f is written at.
+func (f *File) sizeHint() int {
+	size := len(signature) + len(f.Description) + len(f.Regions)*128
+	for _, css := range f.StyleSheets {
+		size += len(css) + len("\nSTYLE\n\n")
+	}
+	for _, c := range f.Cues {
+		if c != nil {
+			size += len(c.ID) + len(c.Text) + 64
+		}
+	}
+
+	return size
 }
 
 func invalid(format string, args ...any) error {
