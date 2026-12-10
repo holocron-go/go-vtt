@@ -38,6 +38,10 @@ func benchFile(n int) string {
 
 var benchInput = benchFile(2000)
 
+// sink keeps the results of the benchmarks, so the compiler cannot drop the
+// work that makes them.
+var sink string
+
 func BenchmarkParse(b *testing.B) {
 	data := []byte(benchInput)
 	b.SetBytes(int64(len(data)))
@@ -99,7 +103,7 @@ func BenchmarkNode_Text(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		for _, n := range nodes {
-			_ = n.Text()
+			sink = n.Text()
 		}
 	}
 }
@@ -113,7 +117,7 @@ func BenchmarkNode_HTML(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		for _, n := range nodes {
-			_ = n.HTML()
+			sink = n.HTML()
 		}
 	}
 }
@@ -134,7 +138,7 @@ func BenchmarkFile_MarshalText(b *testing.B) {
 func BenchmarkFormatTimestamp(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = vtt.FormatTimestamp(12*time.Hour + 34*time.Minute + 56*time.Second + 789*time.Millisecond)
+		sink = vtt.FormatTimestamp(12*time.Hour + 34*time.Minute + 56*time.Second + 789*time.Millisecond)
 	}
 }
 
