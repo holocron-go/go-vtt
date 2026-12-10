@@ -19,7 +19,8 @@ func decode(text string) string {
 		text = decodeUTF8(text)
 	}
 
-	if !strings.ContainsAny(text, "\x00\r") {
+	// Two IndexByte scans are vectorized where one ContainsAny is not.
+	if strings.IndexByte(text, '\r') < 0 && strings.IndexByte(text, 0) < 0 {
 		return text
 	}
 
