@@ -26,12 +26,28 @@ func ParseTimestamp(s string) (time.Duration, error) {
 // more as many as they need. d is truncated to milliseconds; a negative d is
 // formatted as 0, which WebVTT has no timestamp before.
 func FormatTimestamp(d time.Duration) string {
+	return string(appendTimestamp(make([]byte, 0, len("00:00:00.000")), d))
+}
+
+// appendTimestamp appends d formatted as FormatTimestamp does to b.
+func appendTimestamp(b []byte, d time.Duration) []byte {
 	if d < 0 {
 		d = 0
 	}
 
 	ms := int64(d / time.Millisecond)
-	return fmt.Sprintf("%02d:%02d:%02d.%03d", ms/3_600_000, ms/60_000%60, ms/1000%60, ms%1000)
+	if hours := ms / 3_600_000; hours < 10 {
+		b = append(b, '0', byte('0'+hours))
+	} else {
+		b = strconv.AppendInt(b, hours, 10)
+	}
+	minutes, seconds, millis := ms/60_000%60, ms/1000%60, ms%1000
+
+	return append(b,
+		':', byte('0'+minutes/10), byte('0'+minutes%10),
+		':', byte('0'+seconds/10), byte('0'+seconds%10),
+		'.', byte('0'+millis/100), byte('0'+millis/10%10), byte('0'+millis%10),
+	)
 }
 
 // collectTimestamp collects a WebVTT timestamp from s at pos, and is the time
@@ -43,32 +59,26 @@ func collectTimestamp(s string, pos int) (time.Duration, int, bool) {
 		return 0, pos, false
 	}
 
-	digits, pos := collectDigits(s, pos)
-	value1, ok := parseUint(digits)
-	if !ok {
-		return 0, pos, false
-	}
-	hours := len(digits) != 2 || value1 > 59
+	value1, count, pos := collectDigits(s, pos)
+	hours := count != 2 || value1 > 59
 
 	if pos >= len(s) || s[pos] != ':' {
 		return 0, pos, false
 	}
-	digits, pos = collectDigits(s, pos+1)
-	if len(digits) != 2 {
+	value2, count, pos := collectDigits(s, pos+1)
+	if count != 2 {
 		return 0, pos, false
 	}
-	value2, _ := parseUint(digits)
 
 	var value3 uint64
 	if hours || (pos < len(s) && s[pos] == ':') {
 		if pos >= len(s) || s[pos] != ':' {
 			return 0, pos, false
 		}
-		digits, pos = collectDigits(s, pos+1)
-		if len(digits) != 2 {
+		value3, count, pos = collectDigits(s, pos+1)
+		if count != 2 {
 			return 0, pos, false
 		}
-		value3, _ = parseUint(digits)
 	} else {
 		value1, value2, value3 = 0, value1, value2
 	}
@@ -76,18 +86,12 @@ func collectTimestamp(s string, pos int) (time.Duration, int, bool) {
 	if pos >= len(s) || s[pos] != '.' {
 		return 0, pos, false
 	}
-	digits, pos = collectDigits(s, pos+1)
-	if len(digits) != 3 {
-		return 0, pos, false
-	}
-	value4, _ := parseUint(digits)
-
-	if value2 > 59 || value3 > 59 {
+	value4, count, pos := collectDigits(s, pos+1)
+	if count != 3 {
 		return 0, pos, false
 	}
 
-	const maxHours = uint64(math.MaxInt64 / int64(time.Hour))
-	if value1 > maxHours {
+	if value2 > 59 || value3 > 59 || value1 > maxHours {
 		return 0, pos, false
 	}
 	ms := ((value1*60+value2)*60+value3)*1000 + value4
@@ -98,16 +102,20 @@ func collectTimestamp(s string, pos int) (time.Duration, int, bool) {
 	return time.Duration(ms) * time.Millisecond, pos, true
 }
 
-func collectDigits(s string, pos int) (string, int) {
+// maxHours are the most hours a time.Duration holds.
+const maxHours = uint64(math.MaxInt64 / int64(time.Hour))
+
+// collectDigits collects the ASCII digits of s at pos: their value, which
+// stops growing once it is more than maxHours, their count and the position
+// after them.
+func collectDigits(s string, pos int) (uint64, int, int) {
 	start := pos
-	for pos < len(s) && isASCIIDigit(s[pos]) {
-		pos++
+	var value uint64
+	for ; pos < len(s) && isASCIIDigit(s[pos]); pos++ {
+		if value <= maxHours {
+			value = value*10 + uint64(s[pos]-'0')
+		}
 	}
 
-	return s[start:pos], pos
-}
-
-func parseUint(digits string) (uint64, bool) {
-	n, err := strconv.ParseUint(digits, 10, 64)
-	return n, err == nil
+	return value, pos - start, pos
 }
