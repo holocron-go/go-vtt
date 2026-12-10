@@ -34,17 +34,18 @@ func (n *Node) writeHTML(sb *strings.Builder) {
 	case RootNode:
 		n.writeChildrenHTML(sb)
 	case TextNode:
-		sb.WriteString(textEscaper.Replace(n.Value))
+		_, _ = textEscaper.WriteString(sb, n.Value)
 	case TimestampNode:
 		sb.WriteString("<?timestamp ")
-		sb.WriteString(FormatTimestamp(n.Timestamp))
+		var timestamp [len("00:00:00.000")]byte
+		sb.Write(appendTimestamp(timestamp[:0], n.Timestamp))
 		sb.WriteString(">")
 	default:
 		name := htmlElements[n.Type]
 		sb.WriteString("<")
 		sb.WriteString(name)
 		if len(n.Classes) > 0 {
-			writeAttribute(sb, "class", strings.Join(n.Classes, " "))
+			writeAttribute(sb, "class", n.Classes...)
 		}
 		switch n.Type {
 		case VoiceNode:
@@ -66,11 +67,17 @@ func (n *Node) writeChildrenHTML(sb *strings.Builder) {
 	}
 }
 
-func writeAttribute(sb *strings.Builder, name, value string) {
+// writeAttribute writes the attribute of name, its values apart by spaces.
+func writeAttribute(sb *strings.Builder, name string, values ...string) {
 	sb.WriteString(" ")
 	sb.WriteString(name)
 	sb.WriteString(`="`)
-	sb.WriteString(attributeEscaper.Replace(value))
+	for i, value := range values {
+		if i > 0 {
+			sb.WriteString(" ")
+		}
+		_, _ = attributeEscaper.WriteString(sb, value)
+	}
 	sb.WriteString(`"`)
 }
 
